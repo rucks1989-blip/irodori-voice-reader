@@ -34,6 +34,10 @@ def combine_wavs(wav_paths, silence_ms=80, fade_ms=0):
                 arrays.append(np.zeros((frames, channels), dtype=np.float32))
     fd, output = tempfile.mkstemp(prefix="kurisu_voice_", suffix=".wav")
     os.close(fd)
-    sf.write(output, np.concatenate(arrays), sample_rate, subtype=subtype)
+    try:
+        sf.write(output, np.concatenate(arrays), sample_rate, subtype=subtype)
+    except BaseException:
+        Path(output).unlink(missing_ok=True)
+        raise
     return output
 
