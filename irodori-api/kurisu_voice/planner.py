@@ -3,7 +3,7 @@ from pathlib import Path
 from .filters import normalize_markers, remove_ignored_texts
 from .profiles import default_profile
 from .speakers import split_speaker_segments
-from .splitter import dialogue_blocks, natural_cut, stable_story_blocks
+from .splitter import dialogue_blocks, natural_cut, split_text_for_engine, stable_story_blocks
 
 
 def build_plan(text, profile=None, root=None, trace=None):
@@ -44,9 +44,19 @@ def build_plan(text, profile=None, root=None, trace=None):
         "end": 0,
     }
     plan = []
+    split_strategy = str(profile.get("split_strategy") or "").strip().lower()
     for speaker_text, speaker_meta in split_speaker_segments(source, profile, root, profile.get("default_voice_path") or ""):
         if trace is not None:
             trace["speaker_segments"].append({"text": speaker_text, "meta": dict(speaker_meta)})
+        if split_strategy in {"v3", "v5_sref"}:
+            max_chars = max(1, int(profile.get("hard_max_chars") or profile.get("target_chars") or (240 if split_strategy == "v5_sref" else 120)))
+            for piece, reason in split_text_for_engine(
+                speaker_text.strip(),
+                max_chars,
+                preserve_dialogue=bool(profile.get("preserve_dialogue", True)),
+            ):
+                plan.append({"text": piece, "reason": reason, "length": len(piece), "silence_after_ms": silence[reason], **speaker_meta})
+            continue
         structural_blocks = dialogue_blocks(speaker_text.strip(), profile.get("split_adjacent_dialogue", True))
         if storyteller:
             structural_blocks = [

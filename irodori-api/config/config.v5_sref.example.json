@@ -1,0 +1,7 @@
+{
+  "irodori_v5_sref_api_url": "http://127.0.0.1:18092/v1/audio/speech",
+  "irodori_v5_sref_model": "Irodori-TTS-1.3B-sref-v5-Q8_0.gguf",
+  "irodori_v5_sref_duration_scale": 1.05,
+  "irodori_v5_sref_num_steps": 40,
+  "chunk_profile_name": "標準250文字"
+}

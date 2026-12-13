@@ -258,7 +258,8 @@ function nativeMessagingAvailable() {
 
 async function fetchVoices(config) {
   const endpoint = endpointForConfig(config);
-  const response = await fetch(`${apiBase(endpoint)}/voices`, { cache: "no-store" });
+  const query = config && config.apiMode === "custom" ? "" : `?engine=${encodeURIComponent((config && config.engine) || "standard")}`;
+  const response = await fetch(`${apiBase(endpoint)}/voices${query}`, { cache: "no-store" });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || `voice一覧取得エラー: ${response.status}`);
   return Array.isArray(body.voices) ? body.voices : [];
@@ -291,6 +292,7 @@ function voiceReadinessKeyFor(config) {
   return [
     state.engineEpoch,
     config && config.apiMode,
+    config && config.engine,
     endpointForConfig(config),
     String(config && config.defaultVoice || "")
   ].join("|");
@@ -1163,7 +1165,7 @@ function publicStatus() {
 async function loadCompletedAnswers() {
   const stored = await browserApi.storage.local.get({ irodoriCompletedAnswers: [] });
   for (const item of stored.irodoriCompletedAnswers || []) {
-    if (!item || !item.key) continue;
+    if (!item || !item.key || item.source === "selection" || String(item.key).startsWith("selection|")) continue;
     state.answerRecords.set(item.key, {
       key: item.key,
       source: item.source || (String(item.key).startsWith("selection|") ? "selection" : "restored"),
@@ -1350,8 +1352,8 @@ async function requestTts(job, suppliedController = null) {
         ...(config.apiMode === "custom" ? {} : { engine: config.engine }),
         split_options: {
           enabled: config.longTextEnabled,
-          target_seconds: config.longTextTargetSeconds,
-          max_chars: config.longTextMaxChars,
+          max_chars: Processor.effectiveLongTextMaxChars(config, config.engine),
+          strategy: Processor.engineFamily(config.engine),
           preserve_dialogue: config.longTextPreserveDialogue,
           keep_character_tags_separate: config.longTextKeepCharacterTagsSeparate
         },
@@ -1433,8 +1435,8 @@ async function requestPlan(text, voice, config, expectedEpoch = state.engineEpoc
       ...(config.apiMode === "custom" ? {} : { engine: config.engine }),
       split_options: {
         enabled: config.longTextEnabled,
-        target_seconds: config.longTextTargetSeconds,
-        max_chars: config.longTextMaxChars,
+        max_chars: Processor.effectiveLongTextMaxChars(config, config.engine),
+        strategy: Processor.engineFamily(config.engine),
         preserve_dialogue: config.longTextPreserveDialogue,
         keep_character_tags_separate: config.longTextKeepCharacterTagsSeparate
       },
@@ -1462,15 +1464,7 @@ function answerKeyFor(source, answer, text) {
   if (answer && answer.messageId) {
     return `${source}|${answer.conversationId || ""}|${answer.messageId}`;
   }
-  if (source === "selection") {
-    return `${source}|manual|${textHash(text)}`;
-  }
   return `${source}|manual|${Date.now()}|${textHash(text)}|${++state.answerSequence}`;
-}
-
-function findSelectionRecord(text) {
-  const hash = textHash(text);
-  return [...state.answerRecords.values()].find((record) => record.source === "selection" && record.textHash === hash);
 }
 
 function debugTransition(record, job, nextState, flags = {}) {
@@ -1510,8 +1504,7 @@ function playbackLifecycle(record, job, stage) {
 
 function makeAnswerRecord(source, answer, text) {
   const key = answerKeyFor(source, answer, text);
-  let existing = state.answerRecords.get(key);
-  if (!existing && source === "selection") existing = findSelectionRecord(text);
+  const existing = state.answerRecords.get(key);
   if (existing) return existing;
   const record = {
     key,
@@ -1669,6 +1662,7 @@ function completeAnswer(record) {
 }
 
 async function persistCompletedAnswer(record) {
+  if (!record || record.source === "selection") return;
   const stored = await browserApi.storage.local.get({ irodoriCompletedAnswers: [] });
   const summary = {
     key: record.key,
@@ -2259,7 +2253,8 @@ async function switchEngine(engine, options = {}) {
       state.lastError = error.message;
       state.engineTransitionState = "error";
       state.engineTransitionError = error.message;
-      await visibleError(`${engine === "voice_stable" ? "声質安定版" : "通常版"}への切替に失敗しました。${error.message}`);
+      const label = ApiState ? ApiState.label(engine) : engine;
+      await visibleError(`${label}への切替に失敗しました。${error.message}`);
     }
     throw error;
   } finally {
@@ -2537,7 +2532,8 @@ browserApi.runtime.onMessage.addListener((message, sender) => {
     return settings().then(async (config) => {
       const endpoint = endpointForConfig(config);
       console.info("[Irodori] health-request", { storage_engine: config.engine, derived_apiUrl: endpoint, endpoint });
-      const response = await fetch(`${apiBase(endpoint)}/health`, { cache: "no-store" });
+      const query = config.apiMode === "custom" ? "" : `?engine=${encodeURIComponent(config.engine || "standard")}`;
+      const response = await fetch(`${apiBase(endpoint)}/health${query}`, { cache: "no-store" });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.error || `APIエラー: ${response.status}`);
       return body;
@@ -2545,6 +2541,19 @@ browserApi.runtime.onMessage.addListener((message, sender) => {
   }
   if (type === "engine-health") {
     return settings().then((config) => engineHealthStatuses(config));
+  }
+  if (type === "prepare-sref-preview") {
+    return settings().then(async (config) => {
+      const engine = Processor.normalizeEngine(config.engine);
+      if (config.apiMode !== "custom" && Processor.engineFamily(engine) !== "v5_sref") {
+        return { ok: false, needsV5Sref: true, engine, apiUrl: endpointForConfig(config) };
+      }
+      if (config.apiMode !== "custom") {
+        await ensureEngineReady();
+      }
+      const latest = await settings();
+      return { ok: true, needsV5Sref: false, engine: Processor.normalizeEngine(latest.engine), apiUrl: endpointForConfig(latest) };
+    });
   }
   if (type === "voices") {
     return refreshVoiceCatalog();

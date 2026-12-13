@@ -2,6 +2,8 @@ import json
 import re
 from pathlib import Path
 
+from .backends.speech_cpp import normalize_sref_expression
+
 
 def _slug(value):
     value = re.sub(r"\.speaker$", "", str(value or ""), flags=re.I)
@@ -37,6 +39,24 @@ class VoiceRegistry:
             "source": source,
         }
 
+    def _add_sref(self, voice_id, name, sref_value, source="config"):
+        try:
+            normalized = normalize_sref_expression(sref_value)
+        except ValueError:
+            return
+        voice_id = _slug(voice_id)
+        if not voice_id or voice_id in self._voices:
+            return
+        self._voices[voice_id] = {
+            "id": voice_id,
+            "name": str(name or voice_id),
+            "type": "sref",
+            "reference": normalized,
+            "sref": normalized,
+            "path": "",
+            "source": source,
+        }
+
     def reload(self):
         self._voices = {}
         try:
@@ -50,7 +70,9 @@ class VoiceRegistry:
         for item in raw.get("voices", []) if isinstance(raw, dict) else []:
             if not isinstance(item, dict) or item.get("enabled", True) is False:
                 continue
-            if item.get("speaker_embedding"):
+            if item.get("sref"):
+                self._add_sref(item.get("id"), item.get("name"), item["sref"], "config")
+            elif item.get("speaker_embedding"):
                 self._add(item.get("id"), item.get("name"), "speaker_embedding", item["speaker_embedding"], "config")
             elif item.get("reference_wav"):
                 self._add(item.get("id"), item.get("name"), "reference_wav", item["reference_wav"], "config")
@@ -70,12 +92,29 @@ class VoiceRegistry:
                     continue
                 self._add(voice_id, voice_id, "speaker_embedding", path)
 
-    def list(self):
+    @staticmethod
+    def _is_tts_supported(kind, engine_name=None):
+        if kind == "safetensors":
+            return False
+        if kind == "sref":
+            if engine_name is None:
+                return True
+            return engine_name in {"v5_sref", "v5_sref_stable"}
+        return True
+
+    def list(self, engine_name=None):
         self.reload()
-        return [
-            {**{key: value for key, value in item.items() if key != "path"}, "tts_supported": item["type"] != "safetensors"}
-            for item in self._voices.values()
-        ]
+        items = []
+        for item in self._voices.values():
+            entry = {
+                **{key: value for key, value in item.items() if key != "path"},
+                "tts_supported": self._is_tts_supported(item["type"], engine_name),
+            }
+            if item["type"] == "sref":
+                entry["fileExists"] = True
+                entry["engine_only"] = "v5_sref"
+            items.append(entry)
+        return items
 
     def get(self, voice_id):
         self.reload()

@@ -26,9 +26,10 @@
         <label><input type="radio" name="apiMode" value="managed">Voice ReaderでAPIを管理</label>
         <div id="managedApiControls" class="api-mode-children">
           <fieldset class="engine-picker"><legend>生成エンジン</legend>
-            <label><input type="radio" name="engine" value="standard">通常版</label>
-            <label><input type="radio" name="engine" value="voice_stable">声質安定版</label>
+            <label><input type="radio" name="engineFamily" value="v3">v3</label>
+            <label><input type="radio" name="engineFamily" value="v5_sref">v5-sref</label>
           </fieldset>
+          <label class="check"><input id="voiceStableMode" type="checkbox"> 声質安定モード（再起動なしで切替）</label>
         </div>
         <label><input type="radio" name="apiMode" value="custom">既存のIrodori-TTS APIを使用</label>
         <div id="customApiControls" class="api-mode-children">
@@ -38,7 +39,7 @@
         </div>
       </fieldset>
       <div class="button-row three"><button id="apiStart" class="accent">▶ API起動</button><button id="apiStop">■ API停止</button><button id="apiRefresh">↻ 状態更新</button></div>
-      <div class="button-row two"><small id="standardHealth">通常版: 確認前</small><small id="stableHealth">声質安定版: 確認前</small></div>
+      <div class="button-row two"><small id="standardHealth">v3: 確認前</small><small id="stableHealth">v5-sref: 確認前</small></div>
       <label class="check"><input id="timingDebug" type="checkbox"> 計測ログを有効にする</label>
       <div class="button-row two"><span id="timingLogStatus" class="hint">計測ログ: 未開始</span><button id="openTimingLogFolder" class="voice-manage" type="button">計測ログフォルダーを開く</button></div>
       <p id="apiGuide" class="guide"></p>

@@ -3,7 +3,9 @@
 
   const ENGINE_ENDPOINTS = Object.freeze({
     get standard() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
-    get voice_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; }
+    get voice_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_sref() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_sref_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; }
   });
 
   const LEGACY_ENGINE_ENDPOINTS = Object.freeze({
@@ -20,7 +22,12 @@
     voice_stable_api: "voice_stable",
     voice_stable_api_v2: "voice_stable",
     voice_stable_speaker: "voice_stable",
-    voicestable: "voice_stable"
+    voicestable: "voice_stable",
+    v5: "v5_sref",
+    sref: "v5_sref",
+    v5_sref: "v5_sref",
+    v5_stable: "v5_sref_stable",
+    v5_sref_stable: "v5_sref_stable"
   });
 
   const DEFAULT_SETTINGS = {
@@ -64,8 +71,12 @@
     longTextEnabled: true,
     longTextTargetSeconds: 25,
     longTextMaxChars: 120,
+    longTextMaxCharsV3: 120,
+    longTextMaxCharsV5Sref: 240,
     longTextPreserveDialogue: true,
     longTextKeepCharacterTagsSeparate: true,
+    srefPreviewText: "「こんにちは！この声の響き、どうかな？落ち着いた場面でも感情を込めて自然に読めるか試してみよう。」",
+    srefPreviewHistory: [],
     presets: {},
     // Reserved now so per-Voice generation policy can be added without
     // changing the character/tag schema. Values: inherit/standard/voice_stable.
@@ -98,6 +109,63 @@
     if (Object.prototype.hasOwnProperty.call(ENGINE_ENDPOINTS, raw)) return raw;
     if (Object.prototype.hasOwnProperty.call(ENGINE_ALIASES, raw)) return ENGINE_ALIASES[raw];
     return fallback;
+  }
+
+  function engineFamily(engine) {
+    const normalized = normalizeEngine(engine);
+    return normalized === "v5_sref" || normalized === "v5_sref_stable" ? "v5_sref" : "v3";
+  }
+
+  function isVoiceStableEngine(engine) {
+    const normalized = normalizeEngine(engine);
+    return normalized === "voice_stable" || normalized === "v5_sref_stable";
+  }
+
+  function composeEngine(family, voiceStable) {
+    const isV5 = String(family || "").trim().toLowerCase().replace(/[\s-]+/g, "_") === "v5_sref";
+    if (isV5) return voiceStable ? "v5_sref_stable" : "v5_sref";
+    return voiceStable ? "voice_stable" : "standard";
+  }
+
+  function clampMaxChars(value, fallback) {
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return fallback;
+    return Math.max(20, Math.min(2000, Math.round(num)));
+  }
+
+  function normalizeSrefInput(value) {
+    const raw = String(value == null ? "" : value).trim();
+    if (!raw || /[\r\n\t\x00]/.test(raw)) return "";
+    let body = /^sref:/i.test(raw) ? raw.slice(5).trim() : raw;
+    if (body.includes(",")) {
+      body = body.split(",").map((part) => part.trim()).filter(Boolean).join(",");
+    }
+    const singleOk = /^\d{1,19}$/.test(body);
+    const blendOk = /^\d{1,19}:[0-9]+(?:\.[0-9]+)?(?:,\d{1,19}:[0-9]+(?:\.[0-9]+)?)*(?:\?t=[0-9]+(?:\.[0-9]+)?)?$/.test(body);
+    return singleOk || blendOk ? `sref:${body}` : "";
+  }
+
+  function pushSrefPreviewHistory(history, sref, limit = 5) {
+    const normalized = normalizeSrefInput(sref);
+    const list = Array.isArray(history) ? history : [];
+    const cleaned = [];
+    for (const item of list) {
+      const next = normalizeSrefInput(item);
+      if (next && !cleaned.includes(next)) cleaned.push(next);
+    }
+    const maxItems = Math.max(1, Number(limit) || 5);
+    if (!normalized) return cleaned.slice(0, maxItems);
+    return [normalized, ...cleaned.filter((item) => item !== normalized)].slice(0, maxItems);
+  }
+
+  function effectiveLongTextMaxChars(settings, engineOverride = null) {
+    const source = settings && typeof settings === "object" ? settings : {};
+    const engine = normalizeEngine(engineOverride || source.engine);
+    if (engineFamily(engine) === "v5_sref") {
+      return clampMaxChars(source.longTextMaxCharsV5Sref, 240);
+    }
+    const v3Raw = source.longTextMaxCharsV3 !== undefined ? source.longTextMaxCharsV3 : source.longTextMaxChars;
+    return clampMaxChars(v3Raw, 120);
   }
 
   function normalizeApiMode(value, fallback = "managed") {
@@ -162,6 +230,14 @@
       })) : [];
     merged.voiceEngineOverrides = merged.voiceEngineOverrides && typeof merged.voiceEngineOverrides === "object"
       ? { ...merged.voiceEngineOverrides } : {};
+    const v3Source = source.longTextMaxCharsV3 !== undefined ? source.longTextMaxCharsV3 : source.longTextMaxChars;
+    merged.longTextMaxCharsV3 = clampMaxChars(v3Source !== undefined ? v3Source : merged.longTextMaxCharsV3, 120);
+    merged.longTextMaxCharsV5Sref = clampMaxChars(merged.longTextMaxCharsV5Sref, 240);
+    merged.longTextMaxChars = effectiveLongTextMaxChars(merged, merged.engine);
+    merged.srefPreviewText = typeof merged.srefPreviewText === "string" && merged.srefPreviewText.trim()
+      ? merged.srefPreviewText
+      : DEFAULT_SETTINGS.srefPreviewText;
+    merged.srefPreviewHistory = pushSrefPreviewHistory(merged.srefPreviewHistory, "", 5);
     return merged;
   }
 
@@ -392,8 +468,9 @@
     const value = mergedSettings(settings);
     const keys = ["schemaVersion", "settingsVersion", "apiMode", "customApiUrl", "engine", "defaultVoice",
       "voiceDisplayNames", "voiceEngineOverrides", "characterMappings", "unknownTagBehavior", "narrationEnabled",
-      "narratorVoice", "dialogueVoice", "characterTagPriority", "speakerTagOpen", "speakerTagClose", "dialoguePairs", "wavSaveEnabled",
-      "wavSaveDirectory", "presets", "currentPreset"];
+      "narratorVoice", "dialogueVoice", "characterTagPriority", "speakerTagOpen", "speakerTagClose", "dialoguePairs",
+      "longTextEnabled", "longTextMaxCharsV3", "longTextMaxCharsV5Sref", "longTextPreserveDialogue", "longTextKeepCharacterTagsSeparate",
+      "wavSaveEnabled", "wavSaveDirectory", "presets", "currentPreset"];
     return Object.fromEntries(keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]]));
   }
 
@@ -798,7 +875,7 @@
     return null;
   }
 
-  const api = { ENGINE_ENDPOINTS, ENGINE_ALIASES, DEFAULT_SETTINGS, BUILTIN_PRESETS, normalizeEngine, normalizeApiMode, engineForEndpoint, migrateSettings, mergedSettings, normalizeCharacterTag, isNarrationTag, resolveCharacterTag, mappedVoiceForTag, voiceRouteForSegment, characterMappingCandidates, characterMappingGroups, settingsExport, classifyApiError, apiUrlForEngine, apiUrlForSettings, settingsPatchWithoutEngine, engineStoragePatch, settingsDelta, mergeSettingsPatch, reconcileSettingsEditor, presetSettings, cleanText, processText };
+  const api = { ENGINE_ENDPOINTS, ENGINE_ALIASES, DEFAULT_SETTINGS, BUILTIN_PRESETS, normalizeEngine, engineFamily, isVoiceStableEngine, composeEngine, effectiveLongTextMaxChars, normalizeSrefInput, pushSrefPreviewHistory, normalizeApiMode, engineForEndpoint, migrateSettings, mergedSettings, normalizeCharacterTag, isNarrationTag, resolveCharacterTag, mappedVoiceForTag, voiceRouteForSegment, characterMappingCandidates, characterMappingGroups, settingsExport, classifyApiError, apiUrlForEngine, apiUrlForSettings, settingsPatchWithoutEngine, engineStoragePatch, settingsDelta, mergeSettingsPatch, reconcileSettingsEditor, presetSettings, cleanText, processText };
   root.IrodoriTextProcessor = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -28,7 +28,14 @@ $backendStopPath = if ([IO.Path]::IsPathRooted($backendStopScript)) {
 } else {
     Join-Path $root $backendStopScript
 }
-if ($stopBackendWithApi -and (Test-Path -LiteralPath $backendStopPath)) {
-    & $backendStopPath
+if ($stopBackendWithApi) {
+    if (Test-Path -LiteralPath $backendStopPath) {
+        & $backendStopPath
+    }
+    $v5StopScript = if ($runtimeConfig -and $runtimeConfig.v5_sref_stop_script) { [string]$runtimeConfig.v5_sref_stop_script } else { "stop_speech_v5_sref.ps1" }
+    $v5StopPath = if ([IO.Path]::IsPathRooted($v5StopScript)) { $v5StopScript } else { Join-Path $root $v5StopScript }
+    if (Test-Path -LiteralPath $v5StopPath) {
+        & $v5StopPath
+    }
 }
 

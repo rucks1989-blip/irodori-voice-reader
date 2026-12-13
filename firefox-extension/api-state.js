@@ -3,10 +3,17 @@
 (function (root) {
   "use strict";
 
-  const LABELS = Object.freeze({ standard: "通常版", voice_stable: "声質安定版" });
+  const LABELS = Object.freeze({
+    standard: "v3 (通常)",
+    voice_stable: "v3 (声質安定)",
+    v5_sref: "v5-sref (通常)",
+    v5_sref_stable: "v5-sref (声質安定)"
+  });
   const ENDPOINTS = Object.freeze({
-    standard: root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765",
-    voice_stable: root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"
+    get standard() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get voice_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_sref() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_sref_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; }
   });
 
   function label(engine) {

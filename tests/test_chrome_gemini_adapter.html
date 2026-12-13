@@ -22,6 +22,14 @@ try {
   check(!a.streaming(a.candidates()[0]),"stop button belongs only to newest answer");
   stop.style.display="none";
   check(!a.streaming(a.candidates()[1]),"hidden Stop button does not block completion");
+  const f2=document.createElement("div");
+  f2.innerHTML=`<div class="conversation-container" id="turn_gem_01"><model-response><model-thoughts><message-content><p>思考プロセス</p></message-content></model-thoughts><message-content><p>本体回答です。</p></message-content><div class="loading" style="visibility:hidden">Loading</div></model-response></div>`;
+  f.append(f2);
+  const aGem = IvrAdapters.forPage({ hostname:"gemini.google.com", pathname:"/gem/abc/chat999" },document);
+  check(aGem.conversationId()==="chat999","Gem route conversationId extracted");
+  const gemAns=aGem.candidates().at(-1);
+  check(aGem.text(gemAns)==="本体回答です。","model-thoughts excluded from Gemini answer text");
+  check(!aGem.streaming(gemAns),"visibility:hidden loading spinner does not block completion");
   document.getElementById("result").textContent=`PASS (${count} assertions)`;document.title="PASS: Gemini adapter";
 } catch(error) { document.getElementById("result").textContent=error.stack; document.title="FAIL: Gemini adapter"; throw error; }
 </script>

@@ -21,6 +21,26 @@
       "sha256": "bfe56442a9e00cb8569ba9fd15de9cd06ae07c2b1d83fbee9625d511a268dee2"
     },
     {
+      "path": "LICENSE",
+      "sha256": "1e03f5b076c45c184838f0831ebd953c625255f986e919b46646d05264fa5343"
+    },
+    {
+      "path": "README.md",
+      "sha256": "af65d2c33a3418b4acf428398c9b64bc3ae227426e4ad362624ad2bde3a7e9dd"
+    },
+    {
+      "path": "RELEASE_NOTES.md",
+      "sha256": "dac7d03ccfcb01d723181f239669ca7ce23318f905b6a6e5e1a2b83d1cf0cc64"
+    },
+    {
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha256": "a1f76d502cf5b758d1694a52013db4fbbaaa8cf7ce52bab8528d271406763fca"
+    },
+    {
+      "path": "audio-cpp-patch/README.md",
+      "sha256": "c0f7bed818c007d58ea0b670b2ccd92221ca6d29a6ab2a59f1bb76a068fa3928"
+    },
+    {
       "path": "audio-cpp-patch/apply_shared_session_patch.py",
       "sha256": "ab048b18864c05e6afe795b326e7672ec8ab771608fffb7df6fcd2648f234a07"
     },
@@ -29,12 +49,12 @@
       "sha256": "804cb62fb142941f11a7e8ccdcf358486e65e2134ad937c0ec7f95e908e1b2b1"
     },
     {
-      "path": "audio-cpp-patch/README.md",
-      "sha256": "c0f7bed818c007d58ea0b670b2ccd92221ca6d29a6ab2a59f1bb76a068fa3928"
-    },
-    {
       "path": "audio-cpp-patch/speaker_embedding_loader.inc",
       "sha256": "39aded225d0e58834a5069de1de8007316b6254980f3e833ad35daf878201d4b"
+    },
+    {
+      "path": "audio-cpp-stable-patch/README.md",
+      "sha256": "e498ac93a18b086c5e0471809c8bb935a6e4c45618ffb4d1f39c8f4dbb4b7238"
     },
     {
       "path": "audio-cpp-stable-patch/added-files/include/engine/models/irodori_tts/audio_quality.h",
@@ -65,10 +85,6 @@
       "sha256": "12adb68f1be030fa8e36fc0e4339d6bf8e8e3a8af06cf75c4ef447def11dcb8d"
     },
     {
-      "path": "audio-cpp-stable-patch/README.md",
-      "sha256": "e498ac93a18b086c5e0471809c8bb935a6e4c45618ffb4d1f39c8f4dbb4b7238"
-    },
-    {
       "path": "audio-cpp-stable-patch/speaker-embedding-dump.patch",
       "sha256": "f37fbc6a66919db4d21af9259321cf6fea21ed5f81a5923c5e7f096f7f37d510"
     },
@@ -78,15 +94,15 @@
     },
     {
       "path": "chrome-extension/adapters.js",
-      "sha256": "3749d320e5aa96d21cc8b5422d2563cc18aad5473b7a576e770d75d43d27586c"
+      "sha256": "93056255241657223dda51db54e462da22cedc3758117b4f0f32bb89a38bd8ce"
     },
     {
       "path": "chrome-extension/api-state.js",
-      "sha256": "f10096182a1fc633696fc3e48556b9c74e727ba9c18f936bc944130ad4489478"
+      "sha256": "5e584a68c770cdeb3a2cf9a369e452fd322e48b02e256799ec1ec6613a40834e"
     },
     {
       "path": "chrome-extension/background.js",
-      "sha256": "f283cc0d026329d1d88112736eab67f51198aae801d1eaad09c039dd47807e0b"
+      "sha256": "08f8abc133d58699a0cb9d5724b5fc8c55f6cf5a2f82bf4801ccca1dfd373949"
     },
     {
       "path": "chrome-extension/character-mapping.css",
@@ -94,7 +110,7 @@
     },
     {
       "path": "chrome-extension/chatgpt-watcher.js",
-      "sha256": "436da7576da8be4ad7471490091b2b8ffee32805211c60ac15f2acfe21515071"
+      "sha256": "3aed5ef1f6c85ee98dbe77837c714ea33c3787a761adf59f77c9412f3b0b9ed3"
     },
     {
       "path": "chrome-extension/chrome-compat.js",
@@ -122,7 +138,7 @@
     },
     {
       "path": "chrome-extension/manifest.json",
-      "sha256": "91fdd771e4b847a87d40dd5595d6001289cd362fc8caeb21c024a3cd4233117a"
+      "sha256": "3541fcc13fa403bb60c74aba363af23d6f644d7aecb8072ba255941198add704"
     },
     {
       "path": "chrome-extension/muse-watcher.js",
@@ -142,11 +158,11 @@
     },
     {
       "path": "chrome-extension/options.html",
-      "sha256": "375d16df4f53a7e634b67dd5ffc4d05459e6adf77c1e868be287da6b380d314f"
+      "sha256": "b5a4396cfc2f6af3023c5559a43fc5d8ad5c9c6258a118db9761713819d1ebc8"
     },
     {
       "path": "chrome-extension/options.js",
-      "sha256": "058b0a0e8c39ede462f69d56212373c010f3cf912a214f2e50ca3221319be9c4"
+      "sha256": "20ca6e9add2641013e559aea05d9e95b1321a3d7036a29d1e9e7748a7aa5dc94"
     },
     {
       "path": "chrome-extension/popup.css",
@@ -170,19 +186,19 @@
     },
     {
       "path": "chrome-extension/sidebar.html",
-      "sha256": "be3f4c9093d690b1228a2e335d4fdf4cb5b7a194f4e50b4ec8842284d849a528"
+      "sha256": "9b682a5a26f45ad193fe257ab54884b292b9897483b8c30b9d8422e49fb567dd"
     },
     {
       "path": "chrome-extension/sidebar.js",
-      "sha256": "0cd2b80af12c414ed8e4aff67e5bb5614391a0f68bc26d95788985766628bc94"
+      "sha256": "060a1079e43236c01369b39ec469d30f1aaab328a2d3a0878442e3dd1d471368"
     },
     {
       "path": "chrome-extension/text-processor.js",
-      "sha256": "650592d568294ee9fd4e9038c47509253fa7a4f27a69e210332f64acc4758a21"
+      "sha256": "e9747ae146fc156b4e2e28232b94bc3034e0dd303553a62d7dc8e44b37a89536"
     },
     {
       "path": "chrome-extension/voice-management.css",
-      "sha256": "9a10dc9a0e9c6e86d3163e185af36be9c022d1c1125c3222a699eaac291532d9"
+      "sha256": "b51d9d234d843f2e396660ba99f3fcee289fb6965efcf51dfa668e8c83d6ea15"
     },
     {
       "path": "chrome-extension/voice-readiness.js",
@@ -190,7 +206,7 @@
     },
     {
       "path": "distribution.json",
-      "sha256": "9703d616d5227b15ab4d6e5bdec63d10974cc0d0dc6b7230d0a47c4c4384f371"
+      "sha256": "b30053a17740c943e22324075e8803644297f1c2ca288a8930bae2ce92692369"
     },
     {
       "path": "docs/browser-install.md",
@@ -250,15 +266,15 @@
     },
     {
       "path": "firefox-extension/adapters.js",
-      "sha256": "3749d320e5aa96d21cc8b5422d2563cc18aad5473b7a576e770d75d43d27586c"
+      "sha256": "93056255241657223dda51db54e462da22cedc3758117b4f0f32bb89a38bd8ce"
     },
     {
       "path": "firefox-extension/api-state.js",
-      "sha256": "f10096182a1fc633696fc3e48556b9c74e727ba9c18f936bc944130ad4489478"
+      "sha256": "5e584a68c770cdeb3a2cf9a369e452fd322e48b02e256799ec1ec6613a40834e"
     },
     {
       "path": "firefox-extension/background.js",
-      "sha256": "8b167d3799c77eb539aa169682dc2d2675bc0edc34cd8d0265d232f10051cff3"
+      "sha256": "2382be1868b24c3cd9a62f6536d7c4e81fd8aa4efeab1d19bfaa7ad4261e5e3a"
     },
     {
       "path": "firefox-extension/character-mapping.css",
@@ -266,7 +282,7 @@
     },
     {
       "path": "firefox-extension/chatgpt-watcher.js",
-      "sha256": "436da7576da8be4ad7471490091b2b8ffee32805211c60ac15f2acfe21515071"
+      "sha256": "3aed5ef1f6c85ee98dbe77837c714ea33c3787a761adf59f77c9412f3b0b9ed3"
     },
     {
       "path": "firefox-extension/content.js",
@@ -286,7 +302,7 @@
     },
     {
       "path": "firefox-extension/manifest.json",
-      "sha256": "5e8afdf5d4bdc32924d8796c76e896fe1774bd7db82370b1845d4627cf272308"
+      "sha256": "6119d7741511a31fe857d440376d44ae0a240c47d6be5a05cfa5ff9496c95dd2"
     },
     {
       "path": "firefox-extension/muse-watcher.js",
@@ -298,11 +314,11 @@
     },
     {
       "path": "firefox-extension/options.html",
-      "sha256": "e8cc87bc6603784ec3ff51f4be816003ee4589e986a320c255ead9c5b8d2a449"
+      "sha256": "1087edf82336ee5785730a1317a73e0f660f08d3c7e5fd4ae2a01732963e7b6c"
     },
     {
       "path": "firefox-extension/options.js",
-      "sha256": "7e0d01794d6aaf37f5837cd732554d93e42c8e391046483c4d9c6998f9b966c1"
+      "sha256": "20ca6e9add2641013e559aea05d9e95b1321a3d7036a29d1e9e7748a7aa5dc94"
     },
     {
       "path": "firefox-extension/popup.css",
@@ -322,19 +338,19 @@
     },
     {
       "path": "firefox-extension/sidebar.html",
-      "sha256": "e8ba8e59539a0712bc7cab78d27370fa8205a3294a096d1b18eb2d6b7ec42c8b"
+      "sha256": "852b4c02a00757618304c2d3da455c2b09c85d61fa233abc1265ee2a01366c8e"
     },
     {
       "path": "firefox-extension/sidebar.js",
-      "sha256": "280dfea81ff6976c542cbde91627c7bbdeb616dc9913d6a25977de5bdcd10a96"
+      "sha256": "060a1079e43236c01369b39ec469d30f1aaab328a2d3a0878442e3dd1d471368"
     },
     {
       "path": "firefox-extension/text-processor.js",
-      "sha256": "ab61df550670d4b23b567e00838e35ad43577a1394650cde676bfa7272857d66"
+      "sha256": "e9747ae146fc156b4e2e28232b94bc3034e0dd303553a62d7dc8e44b37a89536"
     },
     {
       "path": "firefox-extension/voice-management.css",
-      "sha256": "1e8529b39277c66a20a6b17b23e44ea8d5e283d260f066e0e92b62525428cfb8"
+      "sha256": "b51d9d234d843f2e396660ba99f3fcee289fb6965efcf51dfa668e8c83d6ea15"
     },
     {
       "path": "firefox-extension/voice-readiness.js",
@@ -353,6 +369,10 @@
       "sha256": "03cc4d2dcf71b6acee68f7b3f051ea61e2e8737f6715909fab6ee48d509e8fdd"
     },
     {
+      "path": "irodori-api/config/config.v5_sref.example.json",
+      "sha256": "753b2543a1191348ee6b56cdd736c650c33489eb6a9284b92f944e1503a4e11b"
+    },
+    {
       "path": "irodori-api/config/config.voice_stable.example.json",
       "sha256": "13c341e8c8ad62736b835faa95b8008f43aff2a2b539931e8c6e973fee8472bd"
     },
@@ -366,11 +386,11 @@
     },
     {
       "path": "irodori-api/kurisu_voice/audio_join.py",
-      "sha256": "444ce80034649ac4d3f19ff797cb128c471e64ef7b8a9e37b94a39199532673c"
+      "sha256": "43f5973834156275fc2c022e289f1929ca301a9d6abe056236dbeea00c4aecd6"
     },
     {
       "path": "irodori-api/kurisu_voice/backends/__init__.py",
-      "sha256": "878216967c90a7455f66c36d6b84e84c04f619d3c2c09b85eed9b58bf7196cb3"
+      "sha256": "57743fdcf6c18d883307746cb65ffca5386b8ebace0f205d898f95bb579f3224"
     },
     {
       "path": "irodori-api/kurisu_voice/backends/audiocpp.py",
@@ -381,12 +401,16 @@
       "sha256": "e3f53fba20baf82c1ff6b24fe39110d29f613607de8c263233770dab4c679f1f"
     },
     {
+      "path": "irodori-api/kurisu_voice/backends/speech_cpp.py",
+      "sha256": "102757134d2f0941547248e401e1ddad4cdf13d1a13f9c2fce70030e6222f831"
+    },
+    {
       "path": "irodori-api/kurisu_voice/backends/standard_audiocpp.py",
       "sha256": "8f13d088acdca0aed577ed402a5678fb32bda387c218e94f5455c13094bb0321"
     },
     {
       "path": "irodori-api/kurisu_voice/engine.py",
-      "sha256": "57c4633aa4f38ce1f23d13a6a79fd9f68a680c40168873161e5fee9bb20c62c4"
+      "sha256": "71786f807ed5fc11170c887301e721a53340a87cef577c4944bf019051ceea07"
     },
     {
       "path": "irodori-api/kurisu_voice/filters.py",
@@ -398,7 +422,7 @@
     },
     {
       "path": "irodori-api/kurisu_voice/planner.py",
-      "sha256": "1fe4dd75644dab9e7653fec5b1d9caa6c9511aef060a7bc18a07f9fc542636c5"
+      "sha256": "da5ffa6b373784e749ceb165a2a07c5d06290c1c5d5f4a3ac6874b3f7232b593"
     },
     {
       "path": "irodori-api/kurisu_voice/profiles.py",
@@ -410,7 +434,7 @@
     },
     {
       "path": "irodori-api/kurisu_voice/splitter.py",
-      "sha256": "f0d9ac86a5c9390691af6f08883bcada5f7ee61eaced8bd09844479f0e40bcce"
+      "sha256": "61b302741f8f2274c62fa85b6e4688fe6a88c1eb879759fa36449af008b9686b"
     },
     {
       "path": "irodori-api/kurisu_voice/stable_trace.py",
@@ -418,15 +442,15 @@
     },
     {
       "path": "irodori-api/kurisu_voice/standard_voices.py",
-      "sha256": "b2f42d3aa2941ed4da3afc3755c0fe937fe5fea1bffbb5a73d8eb35a1fa5ea0e"
+      "sha256": "8ded6316d55769897754192202622b689522b4bee285db0925820d40b6d3efa8"
     },
     {
       "path": "irodori-api/kurisu_voice/voices.py",
-      "sha256": "afc5dd726c0ca6d8a6cedcfb9402d227e43503d3d65c9f7bf1a3345479261027"
+      "sha256": "8b4a911a5d475a45390d94708a8a277570f4d7b1dd7f0b5d07b2e112e84972a4"
     },
     {
       "path": "irodori-api/kurisu_voice_api.py",
-      "sha256": "5bd1536444cf9e129efd6844cd393be450e8bd84ae73465bcef9f14d0e38e12d"
+      "sha256": "6a6d5dfc749eb57ee130b117f79a0ecdf7c30a711c0fd6978d32c258ba79b22b"
     },
     {
       "path": "irodori-api/kurisu_voice_stable_api.py",
@@ -438,7 +462,7 @@
     },
     {
       "path": "irodori-api/start_audio_cpp_shared.ps1",
-      "sha256": "356880284b231d6f43725351bd82ad1adb5d1dedef9581a7c926c20eef5fc442"
+      "sha256": "cdf78235eed9492d754140d16c0a82805ff513299e134981513e259a8c588e8b"
     },
     {
       "path": "irodori-api/start_audiocpp_irodori.ps1",
@@ -450,11 +474,15 @@
     },
     {
       "path": "irodori-api/start_kurisu_voice_api.ps1",
-      "sha256": "9f4def39fa5c6bb626a79e4bf9dfdcf9b73315ae5fd25ccd02b349fa78eba38d"
+      "sha256": "a287425e3786c6c131c1856577ae624b9c3985d734e8104a54c88a3e1419a9fd"
     },
     {
       "path": "irodori-api/start_kurisu_voice_stable_api.ps1",
       "sha256": "a3330b0970cb9fbae5b04c598a081a005c595a343d36f5785dfe2778d198cc4f"
+    },
+    {
+      "path": "irodori-api/start_speech_v5_sref.ps1",
+      "sha256": "986c18806c11e1b8d7b0df18e731071b77958ef62ec04cc28dbc42b8744c284a"
     },
     {
       "path": "irodori-api/stop_audio_cpp_shared.ps1",
@@ -470,11 +498,15 @@
     },
     {
       "path": "irodori-api/stop_kurisu_voice_api.ps1",
-      "sha256": "e5359da5e27c4aef428e831cb7687d2c1c2abd276e32be6154a6b1050cc21399"
+      "sha256": "00ffec050dc5945b9f4e3875d59238f7f4e2d4da6b08005e96ab555eb2669523"
     },
     {
       "path": "irodori-api/stop_kurisu_voice_stable_api.ps1",
       "sha256": "78ebfcf6bd25ada759750827609756ebc1815403bac2d0fdaa8fc607f739360c"
+    },
+    {
+      "path": "irodori-api/stop_speech_v5_sref.ps1",
+      "sha256": "7b700067fd879ca59bb623fd880705df61446c147538bcdaee69f83fe8e88dcf"
     },
     {
       "path": "irodori-api/tests/fake_audiocpp.py",
@@ -490,7 +522,7 @@
     },
     {
       "path": "irodori-api/tests/test_planner_boundaries.py",
-      "sha256": "981bae25c9dbdb6a676a5349329b2a1f5e98931dbcbb6936ee8f61d942b59289"
+      "sha256": "fb52895383802a91b5abff51281a3fab07d3bf4c3ad64772a40ef70e77208b29"
     },
     {
       "path": "irodori-api/tests/test_speaker_tag_policy.py",
@@ -501,36 +533,28 @@
       "sha256": "dcd0e600b06f16bd2e4db2c32b2e9d1f214dd93e8f7ee7971e83fc0aa359c2c5"
     },
     {
+      "path": "irodori-api/tests/test_v5_sref_backend.py",
+      "sha256": "75c3b7aa1300ae6a7cecc826ba49b8f40cdbbf1a23ae179dbc0201b6418624ff"
+    },
+    {
       "path": "irodori-api/tests/test_voice_stable.py",
       "sha256": "c5f013ddaec4dcfef0afaa1dc2743eb924d2d6783f28c6baffc5bc99dbf58844"
     },
     {
       "path": "irodori-api/tests/test_voices.py",
-      "sha256": "ba7f511cf3850ccbb3a9c95bfad6dd5e4b4f43b329d9c638097c6f22e1731a37"
-    },
-    {
-      "path": "LICENSE",
-      "sha256": "1e03f5b076c45c184838f0831ebd953c625255f986e919b46646d05264fa5343"
+      "sha256": "04fc7019d675622ad312ac1973229cda376a6e8a7cf8561b800d2f8d6feeb6f0"
     },
     {
       "path": "native-host/chrome_native_host.py",
-      "sha256": "1f182f48c55ec751a51626b4a5b53b49681c738302c17bc3ec0b90b10b49f5a6"
+      "sha256": "ede1d2b72cb5910d267fb25ca14e0a3ebb2a2ad5048e58e5eaee4900225d2b5b"
     },
     {
       "path": "native-host/irodori_native_host.py",
-      "sha256": "5b1f8710e2e898aa312da28ef5370db03d8269b87bd6b96dbd76cdbaebe9b950"
+      "sha256": "3e37baa8b359e0f5a586e201feec7601ce163002326cf1ab4095262cd49d406f"
     },
     {
       "path": "provenance.json",
       "sha256": "0c5e9c6551161894a8217a64d19920b58370afc9eb567c8fc5d846de2f3966d0"
-    },
-    {
-      "path": "README.md",
-      "sha256": "6d36d8adab1725e9f9b5be7158d978aa048b7a082a75d36f8ef76431e0359578"
-    },
-    {
-      "path": "RELEASE_NOTES.md",
-      "sha256": "dac7d03ccfcb01d723181f239669ca7ce23318f905b6a6e5e1a2b83d1cf0cc64"
     },
     {
       "path": "scripts/add-stable.ps1",
@@ -598,7 +622,7 @@
     },
     {
       "path": "scripts/privacy_scan.py",
-      "sha256": "9b684b8b49459fd16d49b93986e244a0d7a641dd7666e3ce5a5f65d0d84e8d65"
+      "sha256": "1914f946cf33a0e95468fdc3493927e43a6226f0b569d948762c6a38b136dbbd"
     },
     {
       "path": "scripts/register-hosts.ps1",
@@ -678,11 +702,11 @@
     },
     {
       "path": "tests/test_chrome_gemini_adapter.html",
-      "sha256": "8a9998b3cef833dc927945fe48d40446ff6ebcaf0ead3badcc4af679944e16b2"
+      "sha256": "83967539ddc70fb406284d6d952b92782224b1951af3603b77ad7b5037c25834"
     },
     {
       "path": "tests/test_chrome_gemini_watcher.js",
-      "sha256": "8fc4ffda51540a292590f8ae66fbe0e14d19285909cdee9273a7628ac70c6005"
+      "sha256": "4bf300b6e9a13edd6c5ce495e854e582c0eb057a63cc022da55508838d1ae038"
     },
     {
       "path": "tests/test_dialogue_scope.js",
@@ -741,8 +765,12 @@
       "sha256": "58c221161c164f878b8eb4f1bd11302cf18385c8f86a197a16b125df52105676"
     },
     {
+      "path": "tests/test_v5_sref_extension.js",
+      "sha256": "cda6704efbdaea8820d2f4d8fc1c9a4c1e6ba3c4f8ddb010ebc1977935858da7"
+    },
+    {
       "path": "tests/test_voice_live_updates.js",
-      "sha256": "17b01c3e938ff46dc87003966dd3f6d20366f1160074384ee1f4df664915e10a"
+      "sha256": "bb89d24ebfe53f0683b84886435ff85c0cc5562d37813b81d0d4c0f00941c8ea"
     },
     {
       "path": "tests/verify_embedding_distribution.py",
@@ -757,11 +785,7 @@
       "sha256": "ac3186e20b7dc3dcada0d051a93fd31867cdf427cfb0f6b4548718aeb28f56f6"
     },
     {
-      "path": "THIRD_PARTY_NOTICES.md",
-      "sha256": "a1f76d502cf5b758d1694a52013db4fbbaaa8cf7ce52bab8528d271406763fca"
-    },
-    {
-      "path": "声質安定版追加する.bat",
+      "path": "\u58f0\u8cea\u5b89\u5b9a\u7248\u8ffd\u52a0\u3059\u308b.bat",
       "sha256": "d0618504a677ccf84f8f8d7239e68d559f9fc5cafe895acc5b0f7970d88d5557"
     }
   ]

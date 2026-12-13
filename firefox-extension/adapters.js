@@ -3,6 +3,8 @@ globalThis.IvrAdapters = (() => {
   const CHAT_BODY = '[data-assistant-markdown-root], [data-chatgpt-selection-message-id], [data-markdown-text-style="assistant-message"], .markdown, [class*="prose"]';
   const MODERN_UNIT = '[data-chatgpt-search-unit-key], [data-content-search-unit-key], [data-talvt-turn-id], [data-talvt-turn-state], article[data-testid^="conversation-turn-"]';
   const GEMINI_USER = 'user-query, [data-test-id="user-query"], [data-test-id="user-query-content"], .user-query-container, .user-query-text, .query-text';
+  const GEMINI_THOUGHT = 'model-thoughts, .thoughts-container, [data-test-id*="thought"], [data-testid*="thought"], [data-test-id*="reasoning"]';
+  const GEMINI_USER_NOISE = 'user-query-file-carousel, [data-test-id*="file-preview"], [data-test-id*="attachment"], .file-preview-container, button, .cdk-visually-hidden, .sr-only';
   function cleanBody(node, readCodeBlocks = false, extraExcluded = "") {
     if (!node) return "";
     const clone = node.cloneNode(true);
@@ -18,9 +20,20 @@ globalThis.IvrAdapters = (() => {
   }
   function visible(node) {
     if (!node || !node.isConnected) return false;
-    if (node.closest('[hidden], [aria-hidden="true"]')) return false;
-    const rects = typeof node.getClientRects === "function" ? node.getClientRects() : null;
-    return !rects || rects.length > 0;
+    if (node.closest?.('[hidden], [aria-hidden="true"]')) return false;
+    const view = node.ownerDocument?.defaultView || (typeof getComputedStyle === "function" ? globalThis : null);
+    const style = view && typeof view.getComputedStyle === "function" && typeof Element !== "undefined" && node instanceof Element
+      ? view.getComputedStyle(node) : null;
+    if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return false;
+    if (!style || style.display !== "contents") {
+      const rects = typeof node.getClientRects === "function" ? node.getClientRects() : null;
+      if (rects && rects.length === 0) return false;
+      if (typeof node.getBoundingClientRect === "function") {
+        const rect = node.getBoundingClientRect();
+        if (rect && rect.width === 0 && rect.height === 0) return false;
+      }
+    }
+    return true;
   }
   function documentOrder(nodes) {
     return [...nodes].filter(Boolean)
@@ -87,13 +100,22 @@ globalThis.IvrAdapters = (() => {
   }
   function geminiCandidates(doc) {
     const roots = [...doc.querySelectorAll('model-response, [data-test-id="model-response"]')];
-    const list = roots.length ? roots : [...doc.querySelectorAll(".model-response-text, .response-container .markdown-main-panel")];
+    let list = roots;
+    if (!list.length) {
+      list = [...doc.querySelectorAll(".model-response-text, .response-container .markdown-main-panel")]
+        .filter((node) => !node.closest?.(GEMINI_THOUGHT) && !node.closest?.(GEMINI_USER));
+    }
+    if (!list.length) {
+      list = [...doc.querySelectorAll('response-container, [data-response-id]')]
+        .filter((node) => !node.closest?.(GEMINI_USER) && !node.closest?.(GEMINI_THOUGHT) && !node.querySelector?.(GEMINI_USER));
+    }
     return documentOrder(list.filter(visible));
   }
   function conversationId(loc, doc) {
     // The route changes as soon as a new chat is submitted. Prefer it over an
     // older transcript marker that can remain in the DOM during the transition.
-    const routeId = loc.pathname.match(/\/(?:c|uc|app)\/([^/?#]+)/)?.[1] || "";
+    const routeId = loc.pathname.match(/\/(?:c|uc|app)\/([^/?#]+)/)?.[1]
+      || loc.pathname.match(/\/gem\/[^/?#]+\/([^/?#]+)/)?.[1] || "";
     if (routeId) return routeId;
     return [...doc.querySelectorAll("[data-conversation-id]")]
       .map((node) => node.getAttribute("data-conversation-id") || "")
@@ -181,28 +203,46 @@ globalThis.IvrAdapters = (() => {
         userMessages() { return geminiUserMessages(doc); },
         userText(node) {
           const body = node.matches(GEMINI_USER) ? node : node.querySelector(GEMINI_USER);
-          const content = body?.querySelector?.('.query-text, .query-content, message-content, .user-query-text, [data-test-id="user-query-content"]') || body || node;
-          return cleanBody(content, true);
+          const content = body?.querySelector?.('.query-text, .query-content, .user-query-text, [data-test-id="user-query-content"], message-content') || body || node;
+          return cleanBody(content, true, GEMINI_USER_NOISE);
         },
-        text(node) { return cleanBody(node.querySelector("message-content, .markdown-main-panel, .response-content") || node, options.readCodeBlocks); },
+        text(node) {
+          const panels = [...node.querySelectorAll("message-content, .markdown-main-panel, .model-response-text, .response-content, .markdown")]
+            .filter((el) => !el.closest?.(GEMINI_THOUGHT));
+          const targets = panels.length ? documentOrder(panels) : [node];
+          return targets
+            .map((target) => cleanBody(target, options.readCodeBlocks, GEMINI_THOUGHT))
+            .filter(Boolean)
+            .join("\n");
+        },
         messageId(node) {
           const inner = node.querySelector('[data-message-id], [data-turn-id], [data-response-id]');
           // Gemini's live DOM puts the stable turn ID on the shared container,
           // not on user-query/model-response. Prefix each role so the two sides
           // cannot share an ID, and rerender/virtualization cannot change it.
           const turn = node.closest('.conversation-container[id]')?.id;
-          const turnId = turn && /^[a-f0-9]{16,}$/i.test(turn)
+          const turnId = turn && /^[a-z0-9_-]{8,}$/i.test(turn) && !/^(chat-history|conversation-container)$/i.test(turn)
             ? `gemini-${node.matches(GEMINI_USER) ? "user" : "answer"}-${turn}` : "";
           return node.getAttribute("data-message-id") || node.getAttribute("data-turn-id") ||
             node.getAttribute("data-response-id") || node.id || turnId || inner?.getAttribute("data-message-id") ||
             inner?.getAttribute("data-turn-id") || inner?.getAttribute("data-response-id") || "";
         },
         conversationId() { return conversationId(loc, doc); },
+        streamingReason(node) {
+          if (node.matches('[aria-busy="true"], [data-is-streaming="true"]')) return "node_busy_attr";
+          const busyDescendant = [...node.querySelectorAll('mat-progress-spinner, .loading, .response-loading, [aria-busy="true"], [data-is-streaming="true"]')]
+            .find((el) => !el.closest?.(GEMINI_THOUGHT) && visible(el));
+          if (busyDescendant) return "descendant_busy";
+          const list = candidates.length ? candidates : geminiCandidates(doc);
+          if (list.at(-1) !== node) return "";
+          const stop = [...doc.querySelectorAll(
+            'button[aria-label*="Stop response" i], button[aria-label*="Stop generating" i], button[aria-label*="Stop streaming" i], button[aria-label*="回答を停止"], button[aria-label*="応答を停止"], button[aria-label*="生成を停止"], button[aria-label*="生成を中止"], button[aria-label*="回答の生成を停止"], button.stop, [data-test-id="stop-button"], [data-testid="stop-button"]'
+          ), ...[...doc.querySelectorAll("button")].filter((btn) => Boolean(btn.querySelector?.('mat-icon[fonticon="stop"], [data-mat-icon-name="stop"], .stop-icon')))]
+            .find((btn) => !btn.disabled && btn.getAttribute("aria-disabled") !== "true" && visible(btn));
+          return stop ? "stop_button" : "";
+        },
         streaming(node) {
-          if (node.matches('[aria-busy="true"], [data-is-streaming="true"]') ||
-              [...node.querySelectorAll('mat-progress-spinner, .loading, .response-loading, [aria-busy="true"], [data-is-streaming="true"]')].some(visible)) return true;
-          const stop = [...doc.querySelectorAll('button[aria-label*="Stop response" i], button[aria-label*="Stop generating" i], button[aria-label*="Stop streaming" i], button[aria-label*="回答を停止"], button[aria-label*="応答を停止"], button[aria-label*="生成を停止"]')].find(visible);
-          return Boolean(stop && candidates.at(-1) === node);
+          return Boolean(this.streamingReason(node));
         }
       };
     }

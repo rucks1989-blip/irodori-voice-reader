@@ -16,17 +16,17 @@ class KurisuVoice:
     def _split_profile(self, text, split_options=None):
         profile = dict(self.profile)
         split_options = dict(split_options or {})
+        if split_options.get("strategy") in ("v3", "v5_sref"):
+            profile["split_strategy"] = str(split_options["strategy"])
         if split_options.get("enabled") is False:
             profile["target_chars"] = max(len(str(text)), int(profile.get("target_chars", 250)))
             profile["storyteller_target_chars"] = profile["target_chars"]
             profile["hard_max_chars"] = len(str(text))
         elif split_options:
-            character_limit = max(20, min(2000, int(split_options.get("max_chars") or profile.get("target_chars", 250))))
-            target_seconds = max(5, min(60, int(split_options.get("target_seconds") or 25)))
-            duration_limit = max(20, round(target_seconds * 4.8))
-            maximum = min(character_limit, duration_limit)
-            profile["target_chars"] = maximum
-            profile["storyteller_target_chars"] = maximum
+            default_limit = 240 if profile.get("split_strategy") == "v5_sref" else 120
+            character_limit = max(20, min(2000, int(split_options.get("max_chars") or profile.get("target_chars") or default_limit)))
+            profile["target_chars"] = character_limit
+            profile["storyteller_target_chars"] = character_limit
             profile["hard_max_chars"] = character_limit
             profile["preserve_dialogue"] = bool(split_options.get("preserve_dialogue", True))
             profile["keep_character_tags_separate"] = bool(split_options.get("keep_character_tags_separate", True))
@@ -42,6 +42,7 @@ class KurisuVoice:
         # reference for this request without changing existing callers.
         direct_voice_ref = str(options.pop("voice_ref_path", "") or "")
         direct_speaker_embedding = str(options.pop("speaker_embedding_path", "") or "")
+        direct_sref = str(options.pop("sref", "") or "")
         if direct_voice_ref and direct_speaker_embedding:
             raise ValueError("reference WAV and speaker embedding cannot be used together")
         effective_profile = self._split_profile(text, split_options)
@@ -57,14 +58,20 @@ class KurisuVoice:
                     "text_chunk_mode": self.profile.get("audio_cpp_text_chunk_mode", "japanese"),
                     **options,
                 }
-                voice_ref = "" if direct_speaker_embedding else direct_voice_ref or item.get("voice_ref_path") or self.profile.get("default_voice_path") or ""
-                if direct_speaker_embedding:
-                    chunk_options["speaker_embedding_path"] = direct_speaker_embedding
-                if not voice_ref and not direct_speaker_embedding:
-                    chunk_options.setdefault(
-                        "speaker_embedding_path",
-                        self.profile.get("default_speaker_embedding_path") or "",
-                    )
+                sref_value = direct_sref or self.profile.get("default_sref") or ""
+                if sref_value and not direct_voice_ref and not direct_speaker_embedding:
+                    voice_ref = ""
+                    chunk_options["sref"] = sref_value
+                    chunk_options.pop("speaker_embedding_path", None)
+                else:
+                    voice_ref = "" if direct_speaker_embedding else direct_voice_ref or item.get("voice_ref_path") or self.profile.get("default_voice_path") or ""
+                    if direct_speaker_embedding:
+                        chunk_options["speaker_embedding_path"] = direct_speaker_embedding
+                    if not voice_ref and not direct_speaker_embedding:
+                        chunk_options.setdefault(
+                            "speaker_embedding_path",
+                            self.profile.get("default_speaker_embedding_path") or "",
+                        )
                 wav = self.backend.synthesize_chunk(
                     item["text"],
                     voice_ref,

@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Irodori Voice Reader",
-  "version": "1.2.26",
+  "version": "1.2.29",
   "description": "ChatGPT・Gemini・Muse・選択文章をローカルIrodori-TTSで読み上げます。",
   "minimum_chrome_version": "116",
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAi3YA59UWVEQaITxmg206rZihU+nU0sBbbIFx1gfWuHjdgs8ApiHxNyqjHPUcY+TsIMYOWDdjxW1RnAscm1OToWBWGos+FFUPrCKPB/PH7+mDFBwIJ3kIMCsRjnOy4QnEKIfGDYyv3yJgqzlYSVXXxOZ8fAMh4DPe0r6ezM5wK9KlVApeECrRT8cvgAwOJzgAY7jpIRAgLDvnG/VxXRNJQIEeD1e9MsN3auhbgYsmeFb+sbfwDW/AnDIh5p42tB38Al3jqJ7wdKk1mqFXy0fPGcVZr9y3OebyvbUYrk9gCKlY0lflqUjLoIZ4TX+KNCAUo/nwZak7PHdqLszr2lNULQIDAQAB",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvULC5j6m1RC2bXo3QXfW5f9MoXBp4fra4J/aRIEDuBcS8XqXqE7Gl10EYn052BTPmC/Nzsft/snCHgZ1G27uALQwspTE21LmT67nvagQ1kZA3Fj1Y2kQqAXuf5IwdbgPxshRQ0VQkcdVSnYhVQyS1XRASf1HTxMS35v/hAsAQuhGy3Y0y3hH33elXIeB6p42yfAzP87QA3X+upX90Cvj/SFEWwcNQP0gnKxwey5gCStHyslCGUsh/VVUV8SH6f9B7bza8i2iGyp8lJF3OjD7APCobGGGBlx8JN525VW36MjHwKs0E3wkiOElPLS0OENr5oGoJhBHofpcyY9j65J2pQIDAQAB",
   "permissions": [
     "storage",
     "contextMenus",

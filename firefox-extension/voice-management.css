@@ -61,6 +61,77 @@
   color: #6b5a78;
   font-size: 10px;
 }
+.sref-gacha-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.engine-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #d2c5e2;
+  background: #f0ebf8;
+  color: #463262;
+}
+.engine-badge.badge-v5 {
+  border-color: #b7d7c5;
+  background: #eaf7ef;
+  color: #1c5c3a;
+}
+.engine-badge.badge-v5-stable {
+  border-color: #b5cbe8;
+  background: #eaf2fd;
+  color: #1f477a;
+}
+.engine-badge.badge-v3 {
+  border-color: #e4c6b7;
+  background: #fdf0ea;
+  color: #823c20;
+}
+.sref-v3-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #e4c6b7;
+  background: #fff6f1;
+  font-size: 12px;
+}
+.sref-v3-notice[hidden] { display: none; }
+.sref-gacha-controls {
+  display: grid;
+  gap: 8px;
+}
+.sref-history-wrap[hidden] { display: none; }
+.sref-history-wrap {
+  display: grid;
+  gap: 6px;
+}
+.sref-history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sref-history-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px;
+  border: 1px solid #d4c8e2;
+  border-radius: 8px;
+  background: #fff;
+}
+.sref-history-chip button {
+  padding: 3px 7px;
+  font-size: 12px;
+}
 
 @media (prefers-color-scheme: dark) {
   .voice-card {
@@ -86,5 +157,34 @@
   }
   .priority {
     color: #c7bbd1;
+  }
+  .engine-badge {
+    border-color: #5b4a6d;
+    background: #3e324b;
+    color: #e7dcf6;
+  }
+  .engine-badge.badge-v5 {
+    border-color: #36684c;
+    background: #223b2d;
+    color: #b7ebd0;
+  }
+  .engine-badge.badge-v5-stable {
+    border-color: #3b5e89;
+    background: #233349;
+    color: #bcd9ff;
+  }
+  .engine-badge.badge-v3 {
+    border-color: #7d4c39;
+    background: #3f2822;
+    color: #f6c3af;
+  }
+  .sref-v3-notice {
+    border-color: #7d4c39;
+    background: #3a2620;
+    color: #f6d9cd;
+  }
+  .sref-history-chip {
+    border-color: #5b4a6d;
+    background: #2c2535;
   }
 }

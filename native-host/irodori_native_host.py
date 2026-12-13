@@ -39,22 +39,44 @@ ENGINE_OPERATION_LOCK_TIMEOUT_SECONDS = 12.0
 ENGINE_CANCEL_WAIT_SECONDS = 8.0
 ENGINE_DEFINITIONS = {
     "standard": {
-        "label": "通常版",
+        "label": "v3 (通常)",
+        "backend_group": "v3",
         "api_health_url": "http://127.0.0.1:8765/health",
         "backend_health_url": "http://127.0.0.1:8091/health",
         "start_script": "start_kurisu_voice_api.ps1",
+        "start_backend_script": "start_audio_cpp_shared.ps1",
         "stop_api_script": "stop_kurisu_voice_api.ps1",
         "stop_backend_script": "stop_audio_cpp_shared.ps1",
     },
     "voice_stable": {
-        "label": "声質安定版",
-        # Logical mode only.  The actual HTTP entrance is shared with the
-        # normal mode; the request body selects the model inside the API.
+        "label": "v3 (声質安定)",
+        "backend_group": "v3",
         "api_health_url": "http://127.0.0.1:8765/health",
         "backend_health_url": "http://127.0.0.1:8091/health",
         "start_script": "start_kurisu_voice_api.ps1",
+        "start_backend_script": "start_audio_cpp_shared.ps1",
         "stop_api_script": "stop_kurisu_voice_api.ps1",
         "stop_backend_script": "stop_audio_cpp_shared.ps1",
+    },
+    "v5_sref": {
+        "label": "v5-sref (通常)",
+        "backend_group": "v5_sref",
+        "api_health_url": "http://127.0.0.1:8765/health",
+        "backend_health_url": "http://127.0.0.1:18092/health",
+        "start_script": "start_kurisu_voice_api.ps1",
+        "start_backend_script": "start_speech_v5_sref.ps1",
+        "stop_api_script": "stop_kurisu_voice_api.ps1",
+        "stop_backend_script": "stop_speech_v5_sref.ps1",
+    },
+    "v5_sref_stable": {
+        "label": "v5-sref (声質安定)",
+        "backend_group": "v5_sref",
+        "api_health_url": "http://127.0.0.1:8765/health",
+        "backend_health_url": "http://127.0.0.1:18092/health",
+        "start_script": "start_kurisu_voice_api.ps1",
+        "start_backend_script": "start_speech_v5_sref.ps1",
+        "stop_api_script": "stop_kurisu_voice_api.ps1",
+        "stop_backend_script": "stop_speech_v5_sref.ps1",
     },
 }
 
@@ -567,35 +589,43 @@ def _configured_backend_executable(config: dict, engine: str) -> Path:
     return path.resolve() if path.is_absolute() else (config["root"] / path).resolve()
 
 
-def _stop_owned_engine_processes(config: dict, engine: str) -> list[int]:
-    """Stop only API/backend processes whose command or executable belongs to this checkout.
+def _resolve_v5_path(root: Path, configured: object, default_rel: str) -> Path:
+    raw = str(configured or "").strip()
+    if raw:
+        candidate = Path(raw)
+        return candidate if candidate.is_absolute() else (root / candidate).resolve()
+    return (root / default_rel).resolve()
 
-    The fixed start scripts can spawn a child immediately before their launcher is
-    cancelled, leaving no PID file for the normal stop script to consume.  A
-    second, path-checked sweep closes that race without touching unrelated Python
-    or audio.cpp processes.
-    """
+
+def _stop_owned_engine_processes(config: dict, engine: str, *, include_api: bool = True, backend_group: str | None = None) -> list[int]:
+    """Stop only API/backend processes whose command or executable belongs to this checkout."""
     if os.name != "nt":
         return []
     engine = _engine_name(engine)
+    stop_v3 = backend_group in (None, "v3")
+    stop_v5 = backend_group in (None, "v5_sref")
     root = _ps_literal(config["root"])
-    api_names = "@(" + ",".join(_ps_literal(name) for name in ("kurisu_voice_api.py", "kurisu_voice_stable_api.py")) + ")"
-    backend = _ps_literal(_configured_backend_executable(config, engine))
+    backend_v3 = _ps_literal(_configured_backend_executable(config, "standard"))
     api_script = _ps_literal(config["root"] / "kurisu_voice_api.py")
-    api_python = _ps_literal(config["root"] / ".venv" / "Scripts" / "python.exe")
     backend_config = _ps_literal(config["root"] / "config" / "audio_cpp_server.shared.json")
+    v5_exe = _ps_literal(_resolve_v5_path(Path(config["root"]), config.get("v5_sref_executable"), "speech-cpp/bin/speech.exe"))
+    v5_port = int(config.get("v5_sref_port") or 18092)
     command = f"""
 $root = [IO.Path]::GetFullPath({root})
-$apiNames = {api_names}
+$includeApi = {"$true" if include_api else "$false"}
+$stopV3 = {"$true" if stop_v3 else "$false"}
+$stopV5 = {"$true" if stop_v5 else "$false"}
 $apiScript = {api_script}
-$apiPython = {api_python}
 $backendConfig = {backend_config}
-$backend = [IO.Path]::GetFullPath({backend})
+$backendV3 = [IO.Path]::GetFullPath({backend_v3})
+$v5Exe = [IO.Path]::GetFullPath({v5_exe})
+$v5Port = {v5_port}
 $items = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {{
     $line = [string]$_.CommandLine
-    $apiMatch = $_.Name -in @('python.exe','pythonw.exe') -and $line.IndexOf($apiScript, [StringComparison]::OrdinalIgnoreCase) -ge 0
-    $exeMatch = $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $backend) -and $line.IndexOf($backendConfig, [StringComparison]::OrdinalIgnoreCase) -ge 0
-    $apiMatch -or $exeMatch
+    $apiMatch = $includeApi -and $_.Name -in @('python.exe','pythonw.exe') -and $line.IndexOf($apiScript, [StringComparison]::OrdinalIgnoreCase) -ge 0
+    $v3Match = $stopV3 -and $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $backendV3) -and $line.IndexOf($backendConfig, [StringComparison]::OrdinalIgnoreCase) -ge 0
+    $v5Match = $stopV5 -and $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $v5Exe) -and ($line -match "(?:^|\\s)--port\\s+$v5Port(?:\\s|$)")
+    $apiMatch -or $v3Match -or $v5Match
 }})
 foreach ($item in $items) {{
     if ($item.ProcessId -and $item.ProcessId -ne $PID) {{
@@ -748,18 +778,31 @@ def load_config() -> dict:
         for key in ("health_url", "backend_health_url"):
             if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}/health", str(value.get(key, ""))):
                 raise ValueError("独立環境の接続先は専用ループバックURLが必要です。")
-        for definition in ENGINE_DEFINITIONS.values():
-            definition["api_health_url"] = value["health_url"]
-            definition["backend_health_url"] = value["backend_health_url"]
     root = Path(value["irodori_root"]).resolve()
     if not root.is_dir():
         raise FileNotFoundError(f"Irodoriフォルダーがありません: {root}")
+    runtime = _read_json_file(root / "config" / "runtime.json") or {}
+    v5_host = str(runtime.get("v5_sref_host") or "127.0.0.1").strip() or "127.0.0.1"
+    v5_port = int(runtime.get("v5_sref_port") or 18092)
+    has_v5_runtime = any(k in runtime for k in ("v5_sref_port", "v5_sref_host", "v5_sref_executable", "v5_sref_model"))
+    v3_backend_health = value.get("backend_health_url", "http://127.0.0.1:8091/health")
+    v5_backend_health = f"http://{v5_host}:{v5_port}/health" if has_v5_runtime else v3_backend_health
+    v5_exe = str(_resolve_v5_path(root, runtime.get("v5_sref_executable"), "speech-cpp/bin/speech.exe"))
+    v5_model = str(_resolve_v5_path(root, runtime.get("v5_sref_model"), "models/gguf/Irodori-TTS-1.3B-sref-v5-Q8_0.gguf"))
+    api_health = value.get("health_url", "http://127.0.0.1:8765/health")
+    for eid, definition in ENGINE_DEFINITIONS.items():
+        definition["api_health_url"] = api_health
+        definition["backend_health_url"] = v5_backend_health if definition["backend_group"] == "v5_sref" else v3_backend_health
     return {
         "root": root,
         "chrome_extension_id": value.get("chrome_extension_id", "aeaichhflmacmifblidbpojgfemjijlb"),
         "firefox_extension_id": value.get("firefox_extension_id", EXPECTED_EXTENSION_ID),
-        "health_url": value.get("health_url", "http://127.0.0.1:8765/health"),
-        "backend_health_url": value.get("backend_health_url", "http://127.0.0.1:8091/health"),
+        "health_url": api_health,
+        "backend_health_url": v3_backend_health,
+        "v5_sref_backend_health_url": v5_backend_health,
+        "v5_sref_executable": v5_exe,
+        "v5_sref_model": v5_model,
+        "v5_sref_port": v5_port,
         "start_task": value.get("start_task", ""),
         "startup_timeout_seconds": max(1.0, float(value.get("startup_timeout_seconds", DEFAULT_STARTUP_TIMEOUT_SECONDS))),
         "startup_poll_interval_seconds": max(0.25, float(value.get("startup_poll_interval_seconds", DEFAULT_STARTUP_POLL_INTERVAL_SECONDS))),
@@ -777,8 +820,16 @@ def _http_health(url: str) -> dict:
 
 
 def _engine_name(value: object) -> str:
-    engine = str(value or "standard").strip().lower().replace("-", "_")
-    engine = {"normal": "standard", "default": "standard", "stable": "voice_stable", "safe": "voice_stable"}.get(engine, engine)
+    engine = str(value or "standard").strip().lower().replace("-", "_").replace(" ", "_")
+    engine = {
+        "normal": "standard",
+        "default": "standard",
+        "stable": "voice_stable",
+        "safe": "voice_stable",
+        "v5": "v5_sref",
+        "sref": "v5_sref",
+        "v5_stable": "v5_sref_stable",
+    }.get(engine, engine)
     if engine not in ENGINE_DEFINITIONS:
         raise ValueError("未対応の生成エンジンです。")
     return engine
@@ -787,20 +838,32 @@ def _engine_name(value: object) -> str:
 def engine_health(config: dict, engine: str, api: dict | None = None, backend: dict | None = None) -> dict:
     engine = _engine_name(engine)
     definition = ENGINE_DEFINITIONS[engine]
-    # Both logical modes intentionally report the same shared process.  This
-    # keeps the UI's normal/safe choices while preventing a second HTTP port
-    # or a stop/start race during a mode switch.
     api_url = definition["api_health_url"]
     if api is None:
         api = _http_health(f"{api_url}?engine={engine}")
     backend = backend if backend is not None else _http_health(definition["backend_health_url"])
     selected = _read_selected_engine()
     capability_path = Path(config["root"]) / "config" / "capabilities.json"
-    installed = not (engine == "voice_stable" and capability_path.is_file() and not json.loads(capability_path.read_text(encoding="utf8")).get("voice_stable", False))
+    installed = True
+    install_error = None
+    if engine == "voice_stable" and capability_path.is_file():
+        if not json.loads(capability_path.read_text(encoding="utf8")).get("voice_stable", False):
+            installed = False
+            install_error = "声質安定版はインストールされていないため、現在使用できません。"
+    elif definition["backend_group"] == "v5_sref":
+        exe_path = _resolve_v5_path(Path(config["root"]), config.get("v5_sref_executable"), "speech-cpp/bin/speech.exe")
+        model_path = _resolve_v5_path(Path(config["root"]), config.get("v5_sref_model"), "models/gguf/Irodori-TTS-1.3B-sref-v5-Q8_0.gguf")
+        if not exe_path.is_file():
+            installed = False
+            install_error = f"v5-sref 実行ファイルが見つかりません: {exe_path}"
+        elif not model_path.is_file():
+            installed = False
+            install_error = f"v5-sref モデルが見つかりません: {model_path}"
     return {
         "installed": installed,
-        "error": None if installed else "声質安定版はインストールされていないため、現在使用できません。",
+        "error": install_error,
         "engine": engine,
+        "backendGroup": definition["backend_group"],
         "label": definition["label"],
         "running": installed and api["running"] and backend["running"],
         "api": api,
@@ -821,7 +884,8 @@ def backend_health(config: dict) -> dict:
 
 def _script_environment(config: dict, engine: str = "standard") -> dict:
     env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
-    env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    backend = "v5_sref" if engine in {"v5_sref", "v5_sref_stable"} else "v3"
+    env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "IRODORI_BACKEND": backend})
     return env
 
 
@@ -888,7 +952,7 @@ def _acquire_async_guard(config: dict, engine: str, filename: str) -> tuple[bool
     return False, existing, path
 
 
-def _launch_script_async(config: dict, filename: str, engine: str = "standard", *, request_token: str = "") -> dict:
+def _launch_script_async(config: dict, filename: str, engine: str = "standard", *, request_token: str = "", env_engine: str | None = None) -> dict:
     script = (config["root"] / filename).resolve()
     if script.parent != config["root"] or not script.is_file():
         raise FileNotFoundError(f"固定スクリプトがありません: {script}")
@@ -914,7 +978,7 @@ def _launch_script_async(config: dict, filename: str, engine: str = "standard", 
                   "launcher_stdout": str(launcher_stdout_path), "launcher_stderr": str(launcher_stderr_path),
                   "state_file": str(state_path), "request_token": str(request_token or "")})
     _write_json_file(state_path, state)
-    env = _script_environment(config, engine)
+    env = _script_environment(config, env_engine or engine)
     powershell = shutil.which("powershell.exe") or "powershell.exe"
     command = (
         "$OutputEncoding = New-Object System.Text.UTF8Encoding($false); "
@@ -1062,25 +1126,49 @@ def wait_for_engine(config: dict, engine: str, expected: bool, seconds: float) -
     return last
 
 
+def _stop_backend_group_unlocked(config: dict, backend_group: str) -> None:
+    script = "stop_speech_v5_sref.ps1" if backend_group == "v5_sref" else "stop_audio_cpp_shared.ps1"
+    health_url = config["v5_sref_backend_health_url"] if backend_group == "v5_sref" else config["backend_health_url"]
+    if (config["root"] / script).is_file():
+        run_script(config, script, 30, "v5_sref" if backend_group == "v5_sref" else "standard")
+    _stop_owned_engine_processes(config, "standard", include_api=False, backend_group=backend_group)
+    deadline = time.monotonic() + 15
+    next_sweep = time.monotonic() + 1.0
+    while _http_health(health_url)["running"] and time.monotonic() < deadline:
+        if time.monotonic() >= next_sweep:
+            _stop_owned_engine_processes(config, "standard", include_api=False, backend_group=backend_group)
+            next_sweep = time.monotonic() + 1.0
+        time.sleep(0.25)
+    if _http_health(health_url)["running"]:
+        raise RuntimeError(f"{backend_group} バックエンドの停止が完了しませんでした。")
+    time.sleep(0.5)
+
+
 def _stop_engine_unlocked(config: dict, engine: str) -> dict:
     engine = _engine_name(engine)
     definition = ENGINE_DEFINITIONS[engine]
-    cancel_result = _cancel_async_startup(config, engine, "engine_stop")
+    cancel_result = _cancel_async_startup(config, "standard", "engine_stop")
     before = engine_health(config, engine)
     log_event("engine_stop_requested", engine=engine, api=before["api"]["running"], backend=before["backend"]["running"])
     run_script(config, definition["stop_api_script"], 30, engine)
-    run_script(config, definition["stop_backend_script"], 30, engine)
-    _stop_owned_engine_processes(config, engine)
+    for stop_script in ("stop_audio_cpp_shared.ps1", "stop_speech_v5_sref.ps1"):
+        if (config["root"] / stop_script).is_file():
+            run_script(config, stop_script, 30, engine)
+    _stop_owned_engine_processes(config, engine, include_api=True, backend_group=None)
     deadline = time.monotonic() + 15
     next_sweep = time.monotonic() + 1.0
-    state = engine_health(config, engine)
-    while (state["api"]["running"] or state["backend"]["running"]) and time.monotonic() < deadline:
+    v3_b = _http_health(config["backend_health_url"])
+    v5_b = _http_health(config["v5_sref_backend_health_url"])
+    api_h = _http_health(config["health_url"])
+    while (api_h["running"] or v3_b["running"] or v5_b["running"]) and time.monotonic() < deadline:
         if time.monotonic() >= next_sweep:
-            _stop_owned_engine_processes(config, engine)
+            _stop_owned_engine_processes(config, engine, include_api=True, backend_group=None)
             next_sweep = time.monotonic() + 1.0
         time.sleep(0.25)
-        state = engine_health(config, engine)
-    if state["api"]["running"] or state["backend"]["running"]:
+        api_h = _http_health(config["health_url"])
+        v3_b = _http_health(config["backend_health_url"])
+        v5_b = _http_health(config["v5_sref_backend_health_url"])
+    if api_h["running"] or v3_b["running"] or v5_b["running"]:
         raise RuntimeError(f"{definition['label']}の停止後もAPIまたはbackendが応答しています。")
     log_event("engine_stopped", engine=engine)
     return {"ok": True, "running": False, "engine": engine, "cancelResult": cancel_result,
@@ -1234,10 +1322,13 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
                   requested_engine=intent_engine, intent_state=intent_state)
         raise RuntimeError("古いengine起動要求を破棄しました。")
     _write_selected_engine(requested, request_token)
-    common = engine_health(config, "standard")
-    selected = engine_health(config, requested, common["api"], common["backend"])
     definition = ENGINE_DEFINITIONS[requested]
-    if common["running"]:
+    target_group = definition["backend_group"]
+    other_group = "v5_sref" if target_group == "v3" else "v3"
+    other_health_url = config["v5_sref_backend_health_url"] if other_group == "v5_sref" else config["backend_health_url"]
+    selected = engine_health(config, requested)
+    other_running = _http_health(other_health_url)["running"]
+    if selected["running"] and not other_running:
         _write_json_file(_engine_intent_path(), {
             "layout": "unified", "state": "ready", "engine": requested,
             "request_token": request_token,
@@ -1248,8 +1339,12 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
                 "running": True, "starting": False, "restarted": False,
                 "requestToken": request_token, "message": f"{definition['label']}は既に稼働中です。"}
 
-    previous = _async_start_status(config, "standard", common)
-    if previous.get("state") in {"launching", "running", "launch_complete"}:
+    if other_running:
+        _cancel_async_startup(config, "standard", "backend_group_switch")
+        _stop_backend_group_unlocked(config, other_group)
+
+    previous = _async_start_status(config, "standard", selected)
+    if previous.get("state") in {"launching", "running", "launch_complete"} and not other_running:
         intent = {
             "layout": "unified", "state": "starting", "engine": requested,
             "request_token": request_token,
@@ -1275,7 +1370,7 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
     log_event("unified_engine_starting", engine=requested, root=str(config["root"]),
               request_token=request_token, reason=reason)
     try:
-        launch = _launch_script_async(config, "start_kurisu_voice_api.ps1", "standard", request_token=request_token)
+        launch = _launch_script_async(config, "start_kurisu_voice_api.ps1", "standard", request_token=request_token, env_engine=requested)
     except Exception as error:
         _write_json_file(_engine_intent_path(), {
             "layout": "unified", "state": "failed", "engine": requested,
@@ -1440,19 +1535,22 @@ def _run_engine_transition_worker(config: dict) -> int:
 
 
 def switch_engine_async(config: dict, requested: str, request_token: str = "") -> dict:
-    """Select a logical mode; do not restart the shared API or backend."""
+    """Switch engines: zero-restart inside same backend group; exclusive stop+start across v3/v5-sref."""
     requested = _engine_name(requested)
     request_token = str(request_token or f"native-{os.getpid()}-{time.time_ns()}")
     with _engine_operation_lock():
         _write_selected_engine(requested, request_token)
-        common = engine_health(config, "standard")
-        if common["running"]:
+        target_group = ENGINE_DEFINITIONS[requested]["backend_group"]
+        other_group = "v5_sref" if target_group == "v3" else "v3"
+        other_health_url = config["v5_sref_backend_health_url"] if other_group == "v5_sref" else config["backend_health_url"]
+        selected = engine_health(config, requested)
+        other_running = _http_health(other_health_url)["running"]
+        if selected["running"] and not other_running:
             _write_json_file(_engine_intent_path(), {
                 "layout": "unified", "state": "ready", "engine": requested,
                 "request_token": request_token,
                 "ready_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             })
-            selected = engine_health(config, requested, common["api"], common["backend"])
             log_event("unified_engine_selected", engine=requested, request_token=request_token,
                       endpoint=selected["endpoint"])
             return {"ok": True, **selected, "engine": requested, "currentEngine": requested,
@@ -1612,20 +1710,44 @@ def _disabled_auto_voice_ids(value: dict) -> list[str]:
     ))
 
 
+def _normalize_sref(value: object) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        raise ValueError("sref シードまたはブレンドを指定してください（例: sref:12345）。")
+    if any(ch in raw for ch in ("\r", "\n", "\t", "\x00")):
+        raise ValueError("sref 指定に不正な文字が含まれています。")
+    body = raw[5:].strip() if raw.casefold().startswith("sref:") else raw
+    body = ",".join(part.strip() for part in body.split(",") if part.strip()) if "," in body else body.strip()
+    single_ok = re.fullmatch(r"\d{1,19}", body) is not None
+    blend_ok = re.fullmatch(
+        r"\d{1,19}:[0-9]+(?:\.[0-9]+)?(?:,\d{1,19}:[0-9]+(?:\.[0-9]+)?)*(?:\?t=[0-9]+(?:\.[0-9]+)?)?",
+        body,
+    ) is not None
+    if not (single_ok or blend_ok):
+        raise ValueError("sref の形式が不正です。単一シード（例: sref:12345）またはブレンド式（例: sref:100:0.6,200:0.4?t=0.8）を指定してください。")
+    return f"sref:{body}"
+
+
 def voice_state(config: dict) -> dict:
     value = _read_voices(config)
     output = []
     for item in value["voices"]:
         if not isinstance(item, dict):
             continue
-        reference = item.get("speaker_embedding") or item.get("reference_wav") or item.get("safetensors") or ""
-        voice_type = "speaker_embedding" if item.get("speaker_embedding") else ("safetensors" if item.get("safetensors") else "reference_wav")
+        if item.get("sref"):
+            reference = str(item.get("sref") or "")
+            voice_type = "sref"
+            file_exists = True
+        else:
+            reference = item.get("speaker_embedding") or item.get("reference_wav") or item.get("safetensors") or ""
+            voice_type = "speaker_embedding" if item.get("speaker_embedding") else ("safetensors" if item.get("safetensors") else "reference_wav")
+            file_exists = bool(reference and (config["root"] / reference).resolve().is_file())
         output.append({
             "id": item.get("id", ""), "name": item.get("name", item.get("id", "")),
             "type": voice_type,
             "enabled": item.get("enabled", True) is not False,
             "reference": reference, "managed": item.get("managed_by") == "irodori-voice-reader",
-            "fileExists": bool(reference and (config["root"] / reference).resolve().is_file()),
+            "fileExists": file_exists,
         })
     return {"ok": True, "voices": output, "disabledAutoVoices": _disabled_auto_voice_ids(value)}
 
@@ -1661,6 +1783,21 @@ def import_voice(message: dict, config: dict) -> dict:
     voice_id = _valid_voice_id(message.get("id"))
     name = str(message.get("name") or voice_id).strip()
     kind = str(message.get("voiceType") or "")
+    if kind == "sref":
+        sref_value = _normalize_sref(message.get("sref"))
+        value = _read_voices(config)
+        existing = next((item for item in value["voices"] if isinstance(item, dict) and item.get("id") == voice_id), None)
+        record = {"id": voice_id, "name": name, "managed_by": "irodori-voice-reader", "sref": sref_value}
+        if existing is not None:
+            record["enabled"] = existing.get("enabled", True) is not False
+        if existing is None:
+            value["voices"].append(record)
+        else:
+            existing.clear()
+            existing.update(record)
+        _save_voices(config, value)
+        api_reload = _reload_api(config)
+        return {"ok": True, "message": f"Voice「{name} / {voice_id}」({sref_value})を登録しました。", "voice": record, "apiReload": api_reload}
     filename = str(message.get("fileName") or "")
     if kind == "reference_wav" and not filename.lower().endswith(".wav"):
         raise ValueError("Reference WAVには.wavファイルを選択してください。")
@@ -1751,6 +1888,8 @@ def update_voice(message: dict, config: dict) -> dict:
     if not name or len(name) > 256:
         raise ValueError("表示名は1文字以上256文字以下にしてください。")
     record["name"] = name
+    if "sref" in message and (record.get("sref") is not None or message.get("voiceType") == "sref"):
+        record["sref"] = _normalize_sref(message.get("sref"))
     if "enabled" in message:
         if not isinstance(message["enabled"], bool):
             raise ValueError("Voiceの有効・無効は真偽値で指定してください。")
@@ -2088,23 +2227,33 @@ def handle(message: dict, config: dict) -> dict:
         if requested_mode == "voice_stable" and capability_path.is_file() and not json.loads(capability_path.read_text(encoding="utf8")).get("voice_stable", False):
             raise ValueError("声質安定版はインストールされていないため、現在使用できません。")
     if command == "status":
-        requested = _engine_name(message.get("engine") or "standard")
-        shared_api = _http_health(config["health_url"])
-        shared_backend = _http_health(config["backend_health_url"])
-        shared_running = shared_api["running"] and shared_backend["running"]
-        engines = {name: engine_health(config, name, shared_api, shared_backend) for name in ENGINE_DEFINITIONS}
         selected = _read_selected_engine()
+        requested = _engine_name(message.get("engine") or selected)
+        v3_backend = _http_health(config["backend_health_url"])
+        v5_backend = _http_health(config["v5_sref_backend_health_url"])
+        api_v3 = _http_health(f"{config['health_url']}?engine=standard")
+        api_v5 = _http_health(f"{config['health_url']}?engine=v5_sref")
+        engines = {
+            name: engine_health(
+                config,
+                name,
+                api_v5 if ENGINE_DEFINITIONS[name]["backend_group"] == "v5_sref" else api_v3,
+                v5_backend if ENGINE_DEFINITIONS[name]["backend_group"] == "v5_sref" else v3_backend,
+            )
+            for name in ENGINE_DEFINITIONS
+        }
+        requested_state = engines[requested]
+        shared_running = bool(requested_state["running"])
+        active_backend_running = bool(requested_state["backend"]["running"])
         intent = _read_json_file(_engine_intent_path()) or {}
-        # Intents written by the old two-port coordinator are stale after the
-        # migration.  Only the explicit unified marker can affect readiness.
         unified_intent = intent if intent.get("layout") == "unified" else {}
-        startup = _async_start_status(config, "standard", {"running": shared_running})
+        startup = _async_start_status(config, "standard", {"running": engines[selected]["running"]})
         transition_active = bool(
-            not shared_running
+            not engines[selected]["running"]
             and unified_intent.get("engine") == selected
             and unified_intent.get("state") in {"switching", "starting"}
         )
-        if shared_running and unified_intent.get("state") in {"switching", "starting"}:
+        if engines[selected]["running"] and unified_intent.get("state") in {"switching", "starting"}:
             unified_intent.update({"state": "ready", "ready_at": datetime.now().astimezone().isoformat(timespec="seconds")})
             try:
                 _write_json_file(_engine_intent_path(), unified_intent)
@@ -2114,12 +2263,19 @@ def handle(message: dict, config: dict) -> dict:
         intent_error = None
         if unified_intent.get("engine") == requested and unified_intent.get("state") == "failed":
             intent_error = unified_intent.get("error") or "Irodori APIの起動に失敗しました。"
-        current = selected if shared_running else "none"
+        if engines[selected]["running"]:
+            current = selected
+        elif engines["standard"]["running"]:
+            current = "standard"
+        elif engines["v5_sref"]["running"]:
+            current = "v5_sref"
+        else:
+            current = "none"
         worker = _read_json_file(_engine_worker_state_path()) or {}
         worker_alive, worker_exit_code = _process_status(worker.get("pid")) if worker else (False, None)
         requested_engine = unified_intent.get("engine") if transition_active else None
         return {"ok": True, "helperVersion": HOST_VERSION, "running": shared_running,
-                "backendRunning": shared_backend["running"], "currentEngine": current,
+                "backendRunning": active_backend_running, "currentEngine": current,
                 "startupLog": str(Path(__file__).with_name("native_host.log")),
                 "startupState": startup.get("state"), "startupPid": startup.get("pid"),
                 "startupError": startup.get("error") if transition_active else intent_error,

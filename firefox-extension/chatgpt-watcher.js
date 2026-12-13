@@ -12,10 +12,10 @@ globalThis.IvrChatgptWatcher = (() => {
       sendLabels: /^(?:send(?: message| prompt)?|submit|送信(?:する)?|メッセージを送信(?:する)?)$/iu
     },
     gemini: {
-      editors: 'rich-textarea [contenteditable="true"], rich-textarea textarea, .ql-editor[contenteditable="true"], textarea[aria-label*="prompt" i], textarea[placeholder*="Gemini" i], [contenteditable="true"][role="textbox"]',
-      composer: 'form, rich-textarea, .input-area, [data-test-id="composer"], [data-testid="composer"]',
-      sendButtons: '.send-button, [data-test-id="send-button"], [data-testid="send-button"]',
-      sendLabels: /^(?:send(?: message| prompt)?|submit|送信(?:する)?|メッセージを送信(?:する)?)$/iu
+      editors: 'rich-textarea [contenteditable="true"], rich-textarea textarea, .ql-editor[contenteditable="true"], textarea[aria-label*="prompt" i], textarea[placeholder*="Gemini" i], [contenteditable="true"][aria-label*="Gemini" i], [contenteditable="true"][aria-label*="プロンプト"], [contenteditable="true"][role="textbox"]',
+      composer: 'form, rich-textarea, .input-area, .input-area-container, .text-input-field, input-container, [data-test-id="composer"], [data-testid="composer"]',
+      sendButtons: '.send-button, button.submit, .send-button-container button, [data-test-id="send-button"], [data-testid="send-button"], button[aria-label*="プロンプトを送信"], button[aria-label*="Submit prompt" i], button[aria-label*="Send message" i]',
+      sendLabels: /^(?:send(?: message| prompt)?|submit(?: prompt)?|ask gemini|送信(?:する)?|メッセージを送信(?:する)?|プロンプトを送信(?:する)?)$/iu
     }
   };
   function start({
@@ -25,7 +25,7 @@ globalThis.IvrChatgptWatcher = (() => {
     let settings = { chatgptEnabled: false, geminiEnabled: false, readCodeBlocks: false, timingDebug: false };
     let siteName = "", route = "", chatPath = "", routeChangedAt = 0;
     let pending = null, draft = null, serial = 0, timer = 0, scanTimer = 0, baselineTimer = 0;
-    let baselineReady = false, observer = null, interval = 0, stopped = false;
+    let baselineReady = false, observer = null, interval = 0, stopped = false, lastDiagKey = "";
     const fallbackIds = new WeakMap();
     const knownUsers = new Set();
     const knownUserPositions = new Set();
@@ -43,6 +43,28 @@ globalThis.IvrChatgptWatcher = (() => {
       request("timing-log-event", {
         event: { event, timestamp: new Date().toISOString(), site: siteName || adapter()?.name || "", ...fields }
       }).catch(() => {});
+    }
+    function diag(phase, detail = {}) {
+      const site = siteName || adapter()?.name || "";
+      if (!site) return;
+      const reason = String(detail.reason || "");
+      const key = `${site}|${pending?.serial || 0}|${phase}|${reason}`;
+      if (key === lastDiagKey) return;
+      lastDiagKey = key;
+      if (typeof console !== "undefined" && typeof console.info === "function") {
+        console.info("[Irodori][watcher]", { site, attempt: pending?.serial || 0, phase, ...detail });
+      }
+    }
+    function userTextMatches(expected, actual, site) {
+      if (!expected) return true;
+      if (actual === expected) return true;
+      if (site !== "gemini" || !actual) return false;
+      const cleaned = actual.replace(/^(?:あなたのプロンプト|you said)\s*[:：]?\s*/iu, "").trim();
+      if (cleaned === expected) return true;
+      if (expected.length >= 2 && cleaned.length >= 2) {
+        return cleaned.includes(expected) || expected.includes(cleaned);
+      }
+      return false;
     }
     function visible(node) {
       if (!node || !node.isConnected) return false;
@@ -116,6 +138,9 @@ globalThis.IvrChatgptWatcher = (() => {
           /\/(?:c|uc)\/[^/?#]+/.test(path);
       }
       if (siteName === "gemini") {
+        const gemPrev = previousPath.match(/^(?:\/u\/\d+)?\/gem\/([^/?#]+)\/?$/);
+        const gemCurr = path.match(/^(?:\/u\/\d+)?\/gem\/([^/?#]+)\/[^/?#]+/);
+        if (gemPrev && gemCurr && gemPrev[1] === gemCurr[1]) return true;
         return !/\/app\/[^/?#]+/.test(previousPath) && /\/app\/[^/?#]+/.test(path);
       }
       return false;
@@ -143,10 +168,12 @@ globalThis.IvrChatgptWatcher = (() => {
       if (preserve) {
         pending.conversation = current;
         pending.routeTransition = true;
+        diag("route_preserved", { conversation_id: current, path });
         trace(`${siteName}_route_transition_preserved`, {
           attempt: pending.serial, conversation_id: current, path
         });
       } else {
+        diag("route_reset", { conversation_id: current, path });
         resetPending();
         draft = null;
         trace(`${siteName}_context_reset`, { conversation_id: current, path });
@@ -169,7 +196,10 @@ globalThis.IvrChatgptWatcher = (() => {
       context();
       const a = adapter();
       if (!a || !enabled() || !editor) return;
-      const text = readEditor(editor);
+      let text = readEditor(editor);
+      if (!text && explicitSend && draft && Date.now() - draft.at < 3000) {
+        text = draft.text;
+      }
       if (!text && !explicitSend) return;
       // A single send can emit keydown, click and submit in quick succession.
       if (pending && pending.text === text && Date.now() - pending.sentAt < 2500) return;
@@ -193,6 +223,7 @@ globalThis.IvrChatgptWatcher = (() => {
         inferred: false
       };
       if (text) draft = { text, at: Date.now() };
+      diag("send_armed", { trigger, textLength: text.length, beforeUsers: users.length, beforeAnswers: answers.length });
       trace(`${siteName}_prompt_sent`, { attempt: pending.serial, trigger, text_length: text.length });
       queueScan();
     }
@@ -229,7 +260,10 @@ globalThis.IvrChatgptWatcher = (() => {
     }
     function pendingUser(a) {
       const users = a.userMessages();
-      if (!users.length) return null;
+      if (!users.length) {
+        diag("waiting_user", { reason: "no_users" });
+        return null;
+      }
       if (pending.userId) {
         const byId = users.find((node) => nodeId(a, node) === pending.userId);
         if (byId) return { node: byId, index: users.indexOf(byId) };
@@ -237,17 +271,23 @@ globalThis.IvrChatgptWatcher = (() => {
       if (pending.userIndex >= 0 && users[pending.userIndex]) {
         const samePosition = users[pending.userIndex];
         if (!pending.beforeUsers.has(nodeId(a, samePosition)) &&
-            normalize(a.userText(samePosition)) === pending.userText) {
+            userTextMatches(pending.userText, normalize(a.userText(samePosition)), a.name)) {
           return { node: samePosition, index: pending.userIndex };
         }
       }
       const latest = users.at(-1);
-      if (!latest || pending.beforeUsers.has(nodeId(a, latest))) return null;
+      if (!latest || pending.beforeUsers.has(nodeId(a, latest))) {
+        diag("waiting_user", { reason: "still_before_user", userCount: users.length });
+        return null;
+      }
       const latestText = normalize(a.userText(latest));
-      if (pending.text && latestText !== pending.text) return null;
+      if (!userTextMatches(pending.text, latestText, a.name)) {
+        diag("waiting_user", { reason: "text_mismatch", expectedLen: pending.text.length, actualLen: latestText.length });
+        return null;
+      }
       // Without a re-render ID, accept the newest turn.  An already matched
       // turn must still match its text so an unrelated later turn is ignored.
-      if (pending.userId && latestText !== pending.userText) return null;
+      if (pending.userId && !userTextMatches(pending.userText, latestText, a.name)) return null;
       return { node: latest, index: users.length - 1 };
     }
     function answerAfter(a, user) {
@@ -347,6 +387,7 @@ globalThis.IvrChatgptWatcher = (() => {
       if (stopped || !a || !enabled()) return;
       if (pending) {
         if (Date.now() - pending.started > 5 * 60 * 1000) {
+          diag("timeout", { matchedUser: Boolean(pending.userId) });
           trace(`${siteName}_detection_timeout`, { attempt: pending.serial, matchedUser: Boolean(pending.userId) });
           resetPending();
           markCurrentKnown(a);
@@ -360,10 +401,12 @@ globalThis.IvrChatgptWatcher = (() => {
           pending.userIndex = user.index;
           pending.userText = normalize(a.userText(user.node));
           pending.userNode = user.node;
+          diag("user_matched", { userIndex: user.index });
           trace(`${siteName}_user_matched`, { attempt: pending.serial });
         }
         const answer = answerAfter(a, user.node);
         if (!answer) {
+          diag("waiting_answer", { reason: "no_answer_after_user", candidateCount: a.candidates().length });
           if (timer) {
             win.clearTimeout(timer);
             timer = 0;
@@ -372,7 +415,11 @@ globalThis.IvrChatgptWatcher = (() => {
           return;
         }
         const text = a.text(answer);
-        if (!text || a.streaming(answer)) {
+        const streamReason = typeof a.streamingReason === "function"
+          ? a.streamingReason(answer)
+          : (a.streaming(answer) ? "streaming" : "");
+        if (!text || streamReason) {
+          diag("waiting_stream", { reason: streamReason || "empty_text", textLength: text.length });
           if (timer) {
             win.clearTimeout(timer);
             timer = 0;
@@ -433,6 +480,7 @@ globalThis.IvrChatgptWatcher = (() => {
           return;
         }
         trace(`${siteName}_answer_detected`, { attempt: token, conversation_id: conversation, message_id: messageId });
+        diag("enqueue_sent", { conversation_id: conversation, message_id: messageId, textLength: text.length });
         const answerPayload = { conversationId: conversation, messageId, textHash };
         const result = await request("enqueue", { text, source: siteName, answer: answerPayload });
         rememberAnswer(answerKey);
@@ -443,6 +491,7 @@ globalThis.IvrChatgptWatcher = (() => {
           draft = null;
           markCurrentKnown(refreshed);
         }
+        diag("enqueue_result", { queued: Boolean(result?.queued), ignored: Boolean(result?.ignored), duplicate: Boolean(result?.duplicate) });
         trace(`${siteName}_enqueue_result`, {
           attempt: token, queued: Boolean(result?.queued), ignored: Boolean(result?.ignored), duplicate: Boolean(result?.duplicate)
         });
@@ -495,7 +544,8 @@ globalThis.IvrChatgptWatcher = (() => {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ["id", "data-message-id", "data-turn-id", "data-response-id", "data-message-role",
           "data-message-author-role", "data-conversation-role", "data-message-streaming", "data-message-complete",
-          "data-talvt-turn-state", "data-is-streaming", "data-conversation-id", "aria-busy", "hidden"]
+          "data-talvt-turn-state", "data-is-streaming", "data-conversation-id", "aria-busy", "aria-hidden",
+          "aria-label", "hidden", "disabled", "class", "style"]
       });
       interval = win.setInterval(queueScan, 1500);
       queueScan();

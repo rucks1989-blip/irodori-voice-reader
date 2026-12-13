@@ -52,6 +52,15 @@ def _voice_import_target(config: dict, message: dict) -> tuple[Path, str]:
 
 
 def _log_voice_import_received(message: dict) -> None:
+    if str(message.get("voiceType") or "") == "sref":
+        _diagnostic(
+            "voice_import_received "
+            f"keys={ascii(sorted(message.keys()))} "
+            f"id={ascii(str(message.get('id') or ''))} "
+            "voice_type='sref' "
+            f"sref_present={bool(str(message.get('sref') or '').strip())}"
+        )
+        return
     encoded = str(message.get("dataBase64") or "")
     _diagnostic(
         "voice_import_received "
@@ -70,6 +79,22 @@ def _log_voice_import_received(message: dict) -> None:
 
 
 def _log_voice_import_post_state(config: dict, message: dict, response: dict | None) -> None:
+    voices_path = Path(config["root"]) / "config" / "voices.json"
+    voice_id = str(message.get("id") or "").strip()
+    if str(message.get("voiceType") or "") == "sref":
+        try:
+            value = json.loads(voices_path.read_text(encoding="utf-8-sig"))
+            record = next((item for item in value.get("voices", []) if isinstance(item, dict) and item.get("id") == voice_id), None)
+            response_ok = isinstance(response, dict) and response.get("ok") is True
+            sref_saved = bool(record and record.get("sref"))
+            _diagnostic(
+                "voice_import_voices_json_update "
+                f"success={response_ok and sref_saved} path=config/voices.json exists=True "
+                f"record_present={record is not None} sref_saved={sref_saved}"
+            )
+        except (OSError, ValueError, AttributeError, TypeError) as error:
+            _diagnostic(f"voice_import_voices_json_update success=False path=config/voices.json exists={voices_path.is_file()} error={ascii(str(error))}")
+        return
     target, relative = _voice_import_target(config, message)
     try:
         size = target.stat().st_size if target.is_file() else 0

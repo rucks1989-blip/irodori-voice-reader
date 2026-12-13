@@ -15,7 +15,7 @@ async function check(directory) {
   const context = vm.createContext({
     console: { info() {}, warn() {}, error() {}, log() {} }, setTimeout, clearTimeout,
     AbortController, URL, Blob, performance,
-    fetch: async (url) => ({ ok: true, json: async () => String(url).endsWith("/voices") ? { voices: structuredClone(catalog) } : { status: "ok" } }),
+    fetch: async (url) => ({ ok: true, json: async () => new URL(String(url)).pathname === "/voices" ? { voices: structuredClone(catalog) } : { status: "ok" } }),
     browser: {
       storage: { onChanged: { addListener(fn) { storageListeners.push(fn); } }, local: {
         async get(defaults) {

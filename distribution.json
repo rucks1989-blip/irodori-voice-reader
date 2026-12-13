@@ -205,8 +205,8 @@
       "sha256": "7eb088f2a72f56b2d95ec80da9b8013054ce48fb55e691f8f39e7f2f6f9bedf1"
     }
   ],
-  "chromeExtensionVersion": "1.2.26",
-  "firefoxExtensionVersion": "1.2.27",
+  "chromeExtensionVersion": "1.2.29",
+  "firefoxExtensionVersion": "1.2.29",
   "status": "windows-setup-verified",
   "extensionBaseCommit": "3bde4586b1f0b72e4391babe30de724c3ad1e79d",
   "firefoxIsolatedSigning": "signed-fixed-id-runtime-discovery"

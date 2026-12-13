@@ -12,8 +12,12 @@ let deletingVoice = null;
 let engineStorageSyncSequence = 0;
 let lastSavedSettings = null;
 let settingsEditorReady = false;
+let previewAbort = null;
+let previewAudio = null;
+let previewObjectUrl = "";
+let previewRequestSeq = 0;
 
-const scalarIds = ["speakerTagOpen", "speakerTagClose", "unknownTagBehavior", "longTextTargetSeconds", "longTextMaxChars", "wavSaveDirectory"];
+const scalarIds = ["speakerTagOpen", "speakerTagClose", "unknownTagBehavior", "longTextMaxCharsV3", "longTextMaxCharsV5Sref", "wavSaveDirectory", "srefPreviewText"];
 const checkIds = ["chatgptEnabled", "geminiEnabled", "museEnabled", "autoPlay", "wavSaveEnabled", "timingDebug", "narrationEnabled", "characterTagPriority", "removeMarkdown", "readUrls", "readCodeBlocks", "longTextEnabled", "longTextPreserveDialogue", "longTextKeepCharacterTagsSeparate"];
 const voiceIds = ["defaultVoice", "narratorVoice", "dialogueVoice"];
 
@@ -170,15 +174,18 @@ function renderApiMode() {
   $("managedApiControls").hidden = custom;
   $("customApiControls").hidden = !custom;
   $("customApiUrl").value = current.customApiUrl || "";
-  for (const input of document.querySelectorAll('input[name="engine"]')) input.disabled = custom;
+  for (const input of document.querySelectorAll('input[name="engineFamily"]')) input.disabled = custom;
+  if ($("voiceStableMode")) $("voiceStableMode").disabled = custom;
 }
 
 function render(value) {
   current = Processor.mergedSettings(value);
   $("apiUrl").value = Processor.apiUrlForSettings(current);
   renderApiMode();
-  const engineInput = document.querySelector(`input[name="engine"][value="${current.engine}"]`);
+  const family = Processor.engineFamily(current.engine);
+  const engineInput = document.querySelector(`input[name="engineFamily"][value="${family}"]`);
   if (engineInput) engineInput.checked = true;
+  if ($("voiceStableMode")) $("voiceStableMode").checked = Processor.isVoiceStableEngine(current.engine);
   for (const id of scalarIds) $(id).value = current[id];
   for (const id of checkIds) $(id).checked = Boolean(current[id]);
   $("wavSaveStatus").textContent = current.wavSaveEnabled
@@ -196,6 +203,7 @@ function render(value) {
   for (const item of current.regexRules || []) addRegex(item);
   renderPresetList();
   renderVoiceCards();
+  renderSrefPreviewState();
 }
 
 function lines(id) {
@@ -206,7 +214,9 @@ function readForm(validate = true) {
   const value = { presets: current.presets || {}, currentPreset: current.currentPreset || "builtin:chat" };
   value.apiMode = current.apiMode;
   value.customApiUrl = current.customApiUrl;
-  value.engine = document.querySelector('input[name="engine"]:checked')?.value || current.engine || "standard";
+  const family = document.querySelector('input[name="engineFamily"]:checked')?.value || Processor.engineFamily(current.engine);
+  const stable = Boolean($("voiceStableMode")?.checked);
+  value.engine = Processor.composeEngine(family, stable);
   for (const id of scalarIds) value[id] = id.startsWith("longText") ? Number($(id).value) : $(id).value.trim();
   for (const id of checkIds) value[id] = $(id).checked;
   for (const id of voiceIds) value[id] = $(id).value;
@@ -242,7 +252,20 @@ async function syncSettingsEditor() {
   lastSavedSettings = remote;
   current = Processor.mergedSettings(reconciled.settings);
   render(current);
-  setResult(current.apiMode === "custom" ? "既存Irodori-TTS APIを使用中" : `${current.engine === "voice_stable" ? "声質安定版" : "通常版"}を使用中`, true);
+  setResult(current.apiMode === "custom" ? "既存Irodori-TTS APIを使用中" : `${ApiState.label(current.engine)}を使用中`, true);
+}
+
+function setEngineControls(engine, disabled = false) {
+  const family = Processor.engineFamily(engine);
+  const stable = Processor.isVoiceStableEngine(engine);
+  for (const input of document.querySelectorAll('input[name="engineFamily"]')) {
+    input.checked = input.value === family;
+    input.disabled = disabled;
+  }
+  if ($("voiceStableMode")) {
+    $("voiceStableMode").checked = stable;
+    $("voiceStableMode").disabled = disabled;
+  }
 }
 
 async function selectEngine(engine) {
@@ -251,31 +274,30 @@ async function selectEngine(engine) {
     return;
   }
   const previous = current.engine;
-  for (const input of document.querySelectorAll('input[name="engine"]')) input.disabled = true;
-  setResult(`${engine === "voice_stable" ? "声質安定版" : "通常版"}へ切り替えています…`, true);
+  setEngineControls(engine, true);
+  setResult(`${ApiState.label(engine)}へ切り替えています…`, true);
   try {
     const result = await api.runtime.sendMessage({ type: "switch-engine", engine });
     if (result && result.cancelled) {
-      const input = document.querySelector(`input[name="engine"][value="${previous}"]`);
-      if (input) input.checked = true;
+      setEngineControls(previous, false);
       return;
     }
     current = Processor.mergedSettings({ ...current, engine: result.engine, apiUrl: result.apiUrl });
     render(current);
     await refreshVoices();
-    setResult(`${result.label || (engine === "voice_stable" ? "声質安定版" : "通常版")} 接続済み`, true);
+    await refreshEngineHealth();
+    setResult(`${result.label || ApiState.label(engine)} 接続済み`, true);
   } catch (error) {
-    const input = document.querySelector(`input[name="engine"][value="${previous}"]`);
-    if (input) input.checked = true;
+    setEngineControls(previous, false);
     setResult(`切替失敗: ${error.message}`, false);
   } finally {
-    for (const input of document.querySelectorAll('input[name="engine"]')) input.disabled = false;
+    setEngineControls(current.engine, current.apiMode === "custom");
   }
 }
 
 async function selectApiMode(mode, customApiUrl = $("customApiUrl").value) {
   const previous = current;
-  for (const input of document.querySelectorAll('input[name="apiMode"], input[name="engine"]')) input.disabled = true;
+  for (const input of document.querySelectorAll('input[name="apiMode"], input[name="engineFamily"], #voiceStableMode')) input.disabled = true;
   setResult(mode === "custom" ? "既存Irodori-TTS APIへ切り替えています…" : "Voice Reader管理APIへ切り替えています…", true);
   try {
     const result = await api.runtime.sendMessage({ type: "set-api-mode", apiMode: mode, customApiUrl });
@@ -291,7 +313,9 @@ async function selectApiMode(mode, customApiUrl = $("customApiUrl").value) {
     setResult(`API利用方法の変更に失敗しました: ${error.message}`, false);
     return false;
   } finally {
-    for (const input of document.querySelectorAll('input[name="apiMode"], input[name="engine"]')) input.disabled = current.apiMode === "custom" && input.name === "engine";
+    for (const input of document.querySelectorAll('input[name="apiMode"], input[name="engineFamily"], #voiceStableMode')) {
+      input.disabled = current.apiMode === "custom" && input.name !== "apiMode";
+    }
   }
 }
 
@@ -351,10 +375,206 @@ async function refreshVoiceState() {
   if (button) { button.hidden = !disabledAutoVoices.length; button.textContent = disabledAutoVoices.length ? `自動検出Voiceを再表示（${disabledAutoVoices.length}件）` : "自動検出Voiceを再表示"; }
 }
 
-function voiceTypeLabel(type) {
-  if (type === "speaker_embedding") return "speaker.safetensors";
+function voiceTypeLabel(type, reference = "") {
+  if (type === "sref") return `sref（${reference || "sref:"} / v5-sref専用）`;
+  if (type === "speaker_embedding") return "speaker.safetensors（v5-sref時は声質変化）";
   if (type === "safetensors") return "safetensors（生成未対応）";
   return "WAV";
+}
+
+function updateVoiceTypeInputs() {
+  const voiceType = document.querySelector('input[name="voiceType"]:checked')?.value || "reference_wav";
+  const isSref = voiceType === "sref";
+  if ($("voiceFileRow")) $("voiceFileRow").hidden = isSref;
+  if ($("voiceSrefRow")) $("voiceSrefRow").hidden = !isSref;
+}
+
+function setSrefPreviewStatus(text, ok = true) {
+  const el = $("srefPreviewStatus");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = text ? (ok ? "hint ok" : "hint error") : "hint";
+}
+
+function stopSrefPreview(clearStatus = false) {
+  previewRequestSeq += 1;
+  if (previewAbort) {
+    try { previewAbort.abort(); } catch (_) {}
+    previewAbort = null;
+  }
+  if (previewAudio) {
+    try { previewAudio.pause(); } catch (_) {}
+    previewAudio.src = "";
+    previewAudio = null;
+  }
+  if (previewObjectUrl) {
+    URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = "";
+  }
+  if ($("srefPreviewStop")) $("srefPreviewStop").hidden = true;
+  if (clearStatus) setSrefPreviewStatus("停止しました。", true);
+}
+
+function randomSrefSeed() {
+  const previous = Processor.normalizeSrefInput($("srefPreviewInput")?.value || "");
+  const buf = new Uint32Array(1);
+  for (let i = 0; i < 8; i++) {
+    crypto.getRandomValues(buf);
+    const seed = (buf[0] % 999999) + 1;
+    const candidate = `sref:${seed}`;
+    if (candidate !== previous) return candidate;
+  }
+  crypto.getRandomValues(buf);
+  return `sref:${(buf[0] % 999999) + 1}`;
+}
+
+function renderSrefPreviewState() {
+  const badge = $("srefPreviewEngineBadge");
+  if (badge) {
+    badge.className = "engine-badge";
+    if (current.apiMode === "custom") {
+      badge.textContent = "試聴エンジン: 既存API";
+    } else if (current.engine === "v5_sref_stable") {
+      badge.textContent = "試聴中: v5-sref (声質安定)";
+      badge.classList.add("badge-v5-stable");
+    } else if (current.engine === "v5_sref") {
+      badge.textContent = "試聴中: v5-sref (通常)";
+      badge.classList.add("badge-v5");
+    } else {
+      badge.textContent = "現在: Irodori v3（試聴不可）";
+      badge.classList.add("badge-v3");
+    }
+  }
+  if ($("srefPreviewV3Notice")) {
+    $("srefPreviewV3Notice").hidden = current.apiMode === "custom" || Processor.engineFamily(current.engine) === "v5_sref";
+  }
+  const wrap = $("srefPreviewHistoryWrap");
+  const container = $("srefPreviewHistory");
+  if (wrap && container) {
+    const history = Array.isArray(current.srefPreviewHistory) ? current.srefPreviewHistory : [];
+    wrap.hidden = history.length === 0;
+    container.replaceChildren(...history.map((item) => {
+      const chip = document.createElement("span");
+      chip.className = "sref-history-chip";
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.textContent = item;
+      playBtn.title = `${item} を再試聴`;
+      playBtn.addEventListener("click", () => {
+        if ($("srefPreviewInput")) $("srefPreviewInput").value = item;
+        playSrefPreview(item);
+      });
+      const setBtn = document.createElement("button");
+      setBtn.type = "button";
+      setBtn.textContent = "セット";
+      setBtn.title = `${item} を登録欄へセット`;
+      setBtn.addEventListener("click", () => applySrefToVoiceForm(item));
+      chip.append(playBtn, setBtn);
+      return chip;
+    }));
+  }
+}
+
+async function persistSrefSettingsPatch(patch) {
+  const base = Processor.mergedSettings(await api.runtime.sendMessage({ type: "get-settings" }));
+  const saved = await api.runtime.sendMessage({ type: "save-settings", patch, base });
+  lastSavedSettings = Processor.mergedSettings(saved || { ...base, ...patch });
+  current = Processor.mergedSettings({ ...current, ...patch });
+}
+
+async function recordSrefPreviewHistory(normalizedSref) {
+  const nextHistory = Processor.pushSrefPreviewHistory(current.srefPreviewHistory, normalizedSref, 5);
+  current.srefPreviewHistory = nextHistory;
+  renderSrefPreviewState();
+  try {
+    await persistSrefSettingsPatch({ srefPreviewHistory: nextHistory });
+  } catch (_) {}
+}
+
+function applySrefToVoiceForm(rawSref) {
+  const raw = String(rawSref || $("srefPreviewInput")?.value || "").trim();
+  const normalized = Processor.normalizeSrefInput(raw);
+  const value = normalized || raw;
+  showVoiceForm();
+  const srefRadio = document.querySelector('input[name="voiceType"][value="sref"]');
+  if (srefRadio) {
+    srefRadio.disabled = false;
+    srefRadio.checked = true;
+  }
+  updateVoiceTypeInputs();
+  if ($("voiceSref")) $("voiceSref").value = value;
+  setSrefPreviewStatus(value ? `登録フォームに ${value} をセットしました。表示名とVoice IDを入力して登録してください。` : "登録フォームを開きました。sref 指定を入力してください。", true);
+  $("voiceName")?.focus();
+}
+
+async function playSrefPreview(rawSref) {
+  const sref = Processor.normalizeSrefInput(rawSref ?? $("srefPreviewInput")?.value);
+  if (!sref) {
+    setSrefPreviewStatus("sref の形式が不正です。例: sref:123456 または sref:12345:0.6,67890:0.4", false);
+    return;
+  }
+  const text = String($("srefPreviewText")?.value || "").trim();
+  if (!text) {
+    setSrefPreviewStatus("テスト文章を入力してください。", false);
+    return;
+  }
+  if ($("srefPreviewInput")) $("srefPreviewInput").value = sref;
+  stopSrefPreview(false);
+  const seq = previewRequestSeq;
+  const controller = new AbortController();
+  previewAbort = controller;
+  if ($("srefPreviewStop")) $("srefPreviewStop").hidden = false;
+  setSrefPreviewStatus(`生成中: ${sref}…`, true);
+
+  try {
+    const prep = await api.runtime.sendMessage({ type: "prepare-sref-preview" });
+    if (seq !== previewRequestSeq) return;
+    if (prep && prep.needsV5Sref) {
+      stopSrefPreview(false);
+      renderSrefPreviewState();
+      setSrefPreviewStatus("現在は v3 を使用中のため、上の「v5-sref に切り替える」ボタンから切り替えて試聴してください。", false);
+      return;
+    }
+    await recordSrefPreviewHistory(sref);
+    if (seq !== previewRequestSeq) return;
+    const engineLabel = ApiState.label(prep.engine || current.engine);
+    setSrefPreviewStatus(`生成中: ${sref}（${engineLabel}）…`, true);
+    const endpoint = `${String(prep.apiUrl || Processor.apiUrlForSettings(current)).replace(/\/$/, "")}/v1/preview/sref`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sref, input: text, engine: prep.engine || current.engine }),
+      signal: controller.signal
+    });
+    if (seq !== previewRequestSeq) return;
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      throw new Error(errBody.message || errBody.error || `APIエラー: HTTP ${response.status}`);
+    }
+    const blob = await response.blob();
+    if (seq !== previewRequestSeq) return;
+    previewAbort = null;
+    previewObjectUrl = URL.createObjectURL(blob);
+    const audio = new Audio(previewObjectUrl);
+    previewAudio = audio;
+    audio.addEventListener("ended", () => {
+      if (previewAudio !== audio) return;
+      stopSrefPreview(false);
+      setSrefPreviewStatus(`試聴完了: ${sref}（${engineLabel}）`, true);
+    });
+    audio.addEventListener("error", () => {
+      if (previewAudio !== audio) return;
+      stopSrefPreview(false);
+      setSrefPreviewStatus("試聴音声の再生に失敗しました。", false);
+    });
+    setSrefPreviewStatus(`再生中: ${sref}（${engineLabel}）`, true);
+    await audio.play();
+  } catch (error) {
+    if (error && error.name === "AbortError") return;
+    if (seq !== previewRequestSeq) return;
+    stopSrefPreview(false);
+    setSrefPreviewStatus(`試聴エラー: ${error.message || String(error)}`, false);
+  }
 }
 
 function renderVoiceCards() {
@@ -368,7 +588,9 @@ function renderVoiceCards() {
     const title = document.createElement("strong");
     title.textContent = voice.name || voice.id;
     const details = document.createElement("p");
-    details.textContent = `ID: ${voice.id}　種類: ${voiceTypeLabel(voice.type)}${voice.source === "auto" ? "　自動検出" : (configVoice ? (configVoice.managed ? "　管理コピー" : "　既存登録") : "　設定登録")}`;
+    const refText = voice.reference || configVoice?.reference || "";
+    const sourceLabel = voice.source === "auto" ? "　自動検出" : (voice.type === "sref" ? "　sref登録" : (configVoice ? (configVoice.managed ? "　管理コピー" : "　既存登録") : "　設定登録"));
+    details.textContent = `ID: ${voice.id}　種類: ${voiceTypeLabel(voice.type, refText)}${sourceLabel}`;
     text.append(title, details);
     card.append(text);
     if (voice.source === "auto" || configVoice) {
@@ -412,8 +634,12 @@ function showVoiceForm(voice = null, configVoice = null) {
   $("voiceId").disabled = Boolean(voice);
   $("voiceFile").value = "";
   const type = voice ? voice.type : "reference_wav";
-  const radio = document.querySelector(`input[name="voiceType"][value="${type}"]`);
-  if (radio) radio.checked = true;
+  for (const r of document.querySelectorAll('input[name="voiceType"]')) {
+    r.checked = r.value === type;
+    r.disabled = Boolean(voice && (voice.type === "sref" || r.value === "sref") && r.value !== type);
+  }
+  if ($("voiceSref")) $("voiceSref").value = type === "sref" ? (voice?.reference || configVoice?.reference || "") : "";
+  updateVoiceTypeInputs();
   $("voiceFileHint").textContent = voice ? "名前だけ変更する場合、ファイル選択は不要です。選択すると管理コピーを置き換えます。" : "登録時はファイルを選択してください。";
   $("registerVoice").textContent = voice ? "変更を保存" : "登録";
   $("voiceForm").hidden = false;
@@ -433,16 +659,24 @@ function fileAsBase64(file) {
 async function registerVoice() {
   const id = $("voiceId").value.trim();
   const name = $("voiceName").value.trim();
+  const voiceType = document.querySelector('input[name="voiceType"]:checked')?.value || "reference_wav";
   const file = $("voiceFile").files[0];
   let operation;
   if (!name || !id) throw new Error("表示名とVoice IDを入力してください。");
   if (!/^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$/.test(id)) throw new Error("Voice IDは半角英数字で始まる64文字以内（英数字・_・-）にしてください。");
-  if (editingVoiceId && !file) {
+  if (voiceType === "sref") {
+    const sref = String($("voiceSref")?.value || "").trim();
+    if (!sref) throw new Error("sref シードまたはブレンド式を入力してください（例: sref:12345）。");
+    operation = await api.runtime.sendMessage({
+      type: "native-control",
+      command: editingVoiceId ? "voice_update" : "voice_import",
+      id, name, voiceType: "sref", sref
+    });
+  } else if (editingVoiceId && !file) {
     operation = await api.runtime.sendMessage({ type: "native-control", command: "voice_update", id, name });
   } else {
     if (!file) throw new Error("Voiceファイルを選択してください。");
     if (file.size > 64 * 1024 * 1024) throw new Error("Voiceファイルは64MB以下にしてください。");
-    const voiceType = document.querySelector('input[name="voiceType"]:checked').value;
     const lower = file.name.toLowerCase();
     if (voiceType === "reference_wav" && !lower.endsWith(".wav")) throw new Error("Reference WAVには.wavを選択してください。");
     if (voiceType === "speaker_embedding" && !lower.endsWith(".speaker.safetensors")) throw new Error("Speaker Embeddingには.speaker.safetensorsを選択してください。");
@@ -477,7 +711,7 @@ function showDeleteVoice(voice, configVoice) {
   $("deleteVoiceReferences").textContent = auto
     ? (references.length ? `現在参照中: ${references.join("、")}。一覧から外しても元のWAVやEmbeddingは削除しません。` : "一覧から外しても元のWAVやEmbeddingは削除しません。")
     : (references.length ? `現在参照中: ${references.join("、")}。削除後は各設定を別のVoiceへ変更してください。` : "このVoiceを参照している設定はありません。");
-  $("deleteManagedLabel").hidden = auto || !configVoice?.managed;
+  $("deleteManagedLabel").hidden = auto || !configVoice?.managed || voice.type === "sref";
   $("deleteManagedFile").checked = false;
   $("deleteVoicePanel").hidden = false;
   $("voiceForm").hidden = true;
@@ -549,11 +783,11 @@ async function checkApiConnection() {
 async function refreshEngineHealth() {
   try {
     const result = await api.runtime.sendMessage({ type: "engine-health" });
-    $("standardHealth").textContent = `通常版: ${ApiState.text(result.standard)}（${new URL(Processor.apiUrlForEngine("standard")).port}）`;
-    $("stableHealth").textContent = `声質安定版: ${ApiState.text(result.voice_stable)}（共通入口${new URL(Processor.apiUrlForEngine("voice_stable")).port}）`;
+    $("standardHealth").textContent = `v3: ${ApiState.text(result.standard)}（${new URL(Processor.apiUrlForEngine("standard")).port}）`;
+    $("stableHealth").textContent = `v5-sref: ${ApiState.text(result.v5_sref)}（${new URL(Processor.apiUrlForEngine("v5_sref")).port}）`;
   } catch (error) {
-    $("standardHealth").textContent = `通常版: 確認失敗`;
-    $("stableHealth").textContent = `声質安定版: 確認失敗`;
+    $("standardHealth").textContent = `v3: 確認失敗`;
+    $("stableHealth").textContent = `v5-sref: 確認失敗`;
   }
 }
 
@@ -650,14 +884,38 @@ $("addMapping").addEventListener("click", () => addMapping({ enabled: true, tag:
 $("addRegex").addEventListener("click", () => addRegex());
 $("showVoiceForm").addEventListener("click", () => showVoiceForm());
 $("restoreAutoVoices").addEventListener("click", restoreAutoVoices);
+$("srefGachaRoll")?.addEventListener("click", () => {
+  const seed = randomSrefSeed();
+  if ($("srefPreviewInput")) $("srefPreviewInput").value = seed;
+  playSrefPreview(seed);
+});
+$("srefPreviewPlay")?.addEventListener("click", () => playSrefPreview($("srefPreviewInput")?.value));
+$("srefPreviewStop")?.addEventListener("click", () => stopSrefPreview(true));
+$("srefPreviewApplyToForm")?.addEventListener("click", () => applySrefToVoiceForm($("srefPreviewInput")?.value));
+$("switchToV5SrefForPreview")?.addEventListener("click", () => {
+  selectEngine(Processor.composeEngine("v5_sref", Processor.isVoiceStableEngine(current.engine)));
+});
+$("srefPreviewText")?.addEventListener("change", () => {
+  const value = String($("srefPreviewText").value || "").trim() || Processor.DEFAULT_SETTINGS.srefPreviewText;
+  $("srefPreviewText").value = value;
+  persistSrefSettingsPatch({ srefPreviewText: value }).catch(() => {});
+});
 $("cancelVoiceForm").addEventListener("click", () => { $("voiceForm").hidden = true; });
 $("registerVoice").addEventListener("click", () => registerVoice().catch((error) => setResult(error.message, false)));
 $("cancelDeleteVoice").addEventListener("click", () => { $("deleteVoicePanel").hidden = true; deletingVoice = null; });
 $("confirmDeleteVoice").addEventListener("click", () => confirmDeleteVoice().catch((error) => setResult(error.message, false)));
 $("save").addEventListener("click", save);
-for (const input of document.querySelectorAll('input[name="engine"]')) input.addEventListener("change", () => {
-  if (input.checked && input.value !== current.engine) selectEngine(input.value);
+for (const input of document.querySelectorAll('input[name="voiceType"]')) input.addEventListener("change", updateVoiceTypeInputs);
+function onEngineControlChange() {
+  const family = document.querySelector('input[name="engineFamily"]:checked')?.value || Processor.engineFamily(current.engine);
+  const stable = Boolean($("voiceStableMode")?.checked);
+  const nextEngine = Processor.composeEngine(family, stable);
+  if (nextEngine !== current.engine) selectEngine(nextEngine);
+}
+for (const input of document.querySelectorAll('input[name="engineFamily"]')) input.addEventListener("change", () => {
+  if (input.checked) onEngineControlChange();
 });
+$("voiceStableMode")?.addEventListener("change", onEngineControlChange);
 $("loadPreset").addEventListener("click", () => {
   const [kind, name] = $("preset").value.split(":");
   const preset = kind === "builtin" ? builtins[name] : (current.presets || {})[name];

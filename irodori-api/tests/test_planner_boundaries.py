@@ -85,12 +85,56 @@ class PlannerBoundaryTests(unittest.TestCase):
         profile = engine._split_profile("テスト", {
             "enabled": True,
             "target_seconds": 25,
-            "max_chars": 140,
+            "max_chars": 240,
+            "strategy": "v5_sref",
             "preserve_dialogue": True,
             "keep_character_tags_separate": True,
         })
-        self.assertEqual(profile["target_chars"], 120)
-        self.assertEqual(profile["hard_max_chars"], 140)
+        self.assertEqual(profile["target_chars"], 240)
+        self.assertEqual(profile["hard_max_chars"], 240)
+        self.assertEqual(profile["split_strategy"], "v5_sref")
+
+    def test_v3_does_not_split_below_limit_even_with_multiple_sentences_and_quotes(self):
+        profile = default_profile()
+        profile.update({"split_strategy": "v3", "target_chars": 120, "hard_max_chars": 120, "speaker_switch_enabled": False})
+        text = "一文目です。「セリフ一。」二文目です。「セリフ二。」三文目です。"
+        self.assertLessEqual(len(text), 120)
+        plan = build_plan(text, profile, ROOT)
+        self.assertEqual(len(plan), 1)
+        self.assertEqual(plan[0]["text"], text)
+
+    def test_v3_splits_inside_oversized_dialogue_by_punctuation(self):
+        profile = default_profile()
+        profile.update({"split_strategy": "v3", "target_chars": 50, "hard_max_chars": 50, "speaker_switch_enabled": False})
+        text = "「" + "あ" * 30 + "！" + "い" * 30 + "」"
+        plan = build_plan(text, profile, ROOT)
+        self.assertEqual(len(plan), 2)
+        self.assertTrue(plan[0]["text"].endswith("！"))
+        self.assertLessEqual(len(plan[0]["text"]), 50)
+
+    def test_v5_sref_does_not_split_below_240_and_prefers_nearest_period(self):
+        profile = default_profile()
+        profile.update({"split_strategy": "v5_sref", "target_chars": 240, "hard_max_chars": 240, "speaker_switch_enabled": False})
+        short_text = "地の文。「会話文です。二文目です。」終わりの文。"
+        self.assertLessEqual(len(short_text), 240)
+        self.assertEqual(len(build_plan(short_text, profile, ROOT)), 1)
+
+        # Exceeds 240: should pick period closest to 240 over earlier period or nearer comma
+        long_text = "あ" * 100 + "。" + "い" * 110 + "。" + "う" * 15 + "、" + "え" * 60 + "。"
+        plan = build_plan(long_text, profile, ROOT)
+        self.assertGreaterEqual(len(plan), 2)
+        self.assertEqual(len(plan[0]["text"]), 212)
+        self.assertTrue(plan[0]["text"].endswith("。"))
+
+    def test_v5_sref_falls_back_exclamation_then_comma_then_hard(self):
+        profile = default_profile()
+        profile.update({"split_strategy": "v5_sref", "target_chars": 50, "hard_max_chars": 50, "speaker_switch_enabled": False})
+        excl = "あ" * 35 + "！" + "い" * 10 + "、" + "う" * 20
+        self.assertTrue(build_plan(excl, profile, ROOT)[0]["text"].endswith("！"))
+        comma = "あ" * 38 + "、" + "い" * 30
+        self.assertTrue(build_plan(comma, profile, ROOT)[0]["text"].endswith("、"))
+        hard = "あ" * 80
+        self.assertEqual(len(build_plan(hard, profile, ROOT)[0]["text"]), 50)
 
 
 if __name__ == "__main__":

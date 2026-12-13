@@ -13,7 +13,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from kurisu_voice import KurisuVoice
-from kurisu_voice.backends import AudioCppBackend
+from kurisu_voice.backends import AudioCppBackend, SpeechCppBackend
+from kurisu_voice.backends.speech_cpp import normalize_sref_expression
 from kurisu_voice.backends.standard_audiocpp import StandardAudioCppBackend
 from kurisu_voice.profiles import load_profiles, profile_from_config
 from kurisu_voice.speakers import clear_speaker_cache
@@ -39,6 +40,7 @@ def runtime_setting(name, default):
 
 CONFIG_PATH = Path(runtime_setting("IRODORI_VOICE_CONFIG", str(ROOT / "config" / "config.json")))
 STABLE_CONFIG_PATH = Path(runtime_setting("IRODORI_STABLE_VOICE_CONFIG", str(ROOT / "config" / "config.voice_stable.json")))
+V5_SREF_CONFIG_PATH = Path(runtime_setting("IRODORI_V5_SREF_CONFIG", str(ROOT / "config" / "config.v5_sref.json")))
 CONFIG_EXAMPLE_PATH = ROOT / "config" / "config.example.json"
 PROFILES_PATH = ROOT / "config" / "chunk_profiles.json"
 API_CONFIG_PATH = Path(runtime_setting("IRODORI_API_CONFIG", str(ROOT / "config" / "api.json")))
@@ -55,11 +57,22 @@ ENGINE_ALIASES = {
     "safe": "voice_stable",
     "voice_stable": "voice_stable",
     "voice-stable": "voice_stable",
+    "v5_sref": "v5_sref",
+    "v5-sref": "v5_sref",
+    "v5": "v5_sref",
+    "sref": "v5_sref",
+    "v5_sref_stable": "v5_sref_stable",
+    "v5-sref-stable": "v5_sref_stable",
+    "v5_stable": "v5_sref_stable",
+    "v5-stable": "v5_sref_stable",
 }
 ENGINE_LABELS = {
-    "standard": "通常版",
-    "voice_stable": "声質安定版",
+    "standard": "v3 (通常)",
+    "voice_stable": "v3 (声質安定)",
+    "v5_sref": "v5-sref (通常)",
+    "v5_sref_stable": "v5-sref (声質安定)",
 }
+V5_SREF_ENGINES = {"v5_sref", "v5_sref_stable"}
 TRUSTED_CHROME_EXTENSION_ID = "aeaichhflmacmifblidbpojgfemjijlb"
 _identity_path = ROOT.parent / "chrome-identity.json"
 if (ROOT.parent / ".ivr-install.json").is_file() and _identity_path.is_file():
@@ -109,9 +122,24 @@ class State:
             example = _read_json(CONFIG_EXAMPLE_PATH)
             standard = dict(example, **_read_json(CONFIG_PATH))
             stable = dict(example, **_read_json(STABLE_CONFIG_PATH))
+            runtime = _read_json(ROOT / "config" / "runtime.json")
+            v5_host = str(runtime.get("v5_sref_host") or "127.0.0.1")
+            v5_port = int(runtime.get("v5_sref_port") or 18092)
+            v5_defaults = {
+                "irodori_v5_sref_api_url": f"http://{v5_host}:{v5_port}/v1/audio/speech",
+                "irodori_v5_sref_model": Path(str(runtime.get("v5_sref_model") or "Irodori-TTS-1.3B-sref-v5-Q8_0.gguf")).name,
+                "irodori_v5_sref_duration_scale": 1.05,
+                "irodori_v5_sref_num_steps": 40,
+                "chunk_profile_name": standard.get("chunk_profile_name") or "標準250文字",
+            }
+            v5_cfg = dict(v5_defaults, **_read_json(V5_SREF_CONFIG_PATH))
+            v5_stable_cfg = dict(v5_cfg, voice_stable=True)
+            self.runtime = runtime
             self.engine_configs = {
                 "standard": standard,
                 "voice_stable": stable,
+                "v5_sref": v5_cfg,
+                "v5_sref_stable": v5_stable_cfg,
             }
             # Keep the historical attribute for callers that only inspect the
             # default/normal configuration.  Requests select the mode below.
@@ -162,10 +190,18 @@ class State:
         profile["speaker_voice_dir"] = _resolve(profile.get("speaker_voice_dir") or "speaker_voice_refs")
         default_voice = config.get("irodori_audiocpp_voice_ref_path", "")
         profile["default_voice_path"] = _resolve(default_voice) if default_voice else ""
+        if engine_name in V5_SREF_ENGINES:
+            profile["split_strategy"] = "v5_sref"
+            profile["target_chars"] = int(config.get("chunk_target_chars") or 240)
+            profile["storyteller_target_chars"] = profile["target_chars"]
+            profile["hard_max_chars"] = profile["target_chars"]
+        else:
+            profile["split_strategy"] = "v3"
         return selected, profile
 
     def engine(self, profile_name=None, voice_id=None, speaker_tag_policy="profile", engine_name="standard"):
         engine_name = normalize_engine(engine_name)
+        is_v5_sref = engine_name in V5_SREF_ENGINES
         capability_path = ROOT / "config" / "capabilities.json"
         if engine_name == "voice_stable" and capability_path.is_file():
             if not json.loads(capability_path.read_text(encoding="utf8")).get("voice_stable", False):
@@ -181,9 +217,35 @@ class State:
             registry = self.standard_voices if engine_name == "standard" else self.voices
             voice = registry.get(voice_id)
             if voice["type"] == "safetensors":
-                raise ValueError("このVoice形式は現在のaudio.cppバックエンドでは直接利用できません。")
-            profile["default_voice_path"] = voice["path"] if voice["type"] == "reference_wav" else ""
-            profile["default_speaker_embedding_path"] = voice["path"] if voice["type"] == "speaker_embedding" else ""
+                raise ValueError("このVoice形式は現在のバックエンドでは直接利用できません。")
+            if voice["type"] == "sref":
+                if not is_v5_sref:
+                    raise ValueError("sref Voiceはv5-srefエンジン専用です。生成エンジンをv5-srefへ切り替えてください。")
+                profile["default_sref"] = voice["sref"]
+                profile["default_voice_path"] = ""
+                profile["default_speaker_embedding_path"] = ""
+            else:
+                profile["default_sref"] = ""
+                profile["default_voice_path"] = voice["path"] if voice["type"] == "reference_wav" else ""
+                profile["default_speaker_embedding_path"] = voice["path"] if voice["type"] == "speaker_embedding" else ""
+        if is_v5_sref:
+            v5_url = runtime_setting(
+                "IRODORI_V5_SREF_API_URL",
+                config.get("irodori_v5_sref_api_url", "http://127.0.0.1:18092/v1/audio/speech"),
+            )
+            speech_bin = _resolve(self.runtime.get("v5_sref_executable") or "speech-cpp/bin/speech.exe")
+            model_path = _resolve(self.runtime.get("v5_sref_model") or "models/gguf/Irodori-TTS-1.3B-sref-v5-Q8_0.gguf")
+            backend = SpeechCppBackend(
+                v5_url,
+                speech_bin=speech_bin,
+                model_path=model_path,
+                voice_stable=(engine_name == "v5_sref_stable"),
+                duration_scale=config.get("irodori_v5_sref_duration_scale", 1.05),
+                num_steps=config.get("irodori_v5_sref_num_steps", 40),
+                cache_dir=ROOT / "cache" / "voice_gguf",
+                request_options=config.get("irodori_v5_sref_request_options", {}),
+            )
+            return selected, KurisuVoice(ROOT, profile, backend)
         backend_class = StandardAudioCppBackend if engine_name == "standard" else AudioCppBackend
         reference_options = {"reference_root": ROOT, "reference_cache_dir": self.standard_voices.reference_cache_dir} if engine_name == "standard" else {}
         backend = backend_class(
@@ -198,7 +260,10 @@ class State:
 
     def model(self, engine_name="standard"):
         engine_name = normalize_engine(engine_name)
-        return self.engine_configs[engine_name].get("irodori_audiocpp_model", "irodori-500m-v3-q8")
+        config = self.engine_configs[engine_name]
+        if engine_name in V5_SREF_ENGINES:
+            return config.get("irodori_v5_sref_model", "Irodori-TTS-1.3B-sref-v5-Q8_0.gguf")
+        return config.get("irodori_audiocpp_model", "irodori-500m-v3-q8")
 
 
 STATE = State()
@@ -217,7 +282,18 @@ def stop_api(handler):
     API_STOPPING.set()
     try:
         with SYNTHESIS_LOCK:
-            bases = {runtime_setting("IRODORI_AUDIO_CPP_API_URL", config.get("irodori_audiocpp_api_url", "http://127.0.0.1:8091/v1/audio/speech")).split("/v1/", 1)[0].rstrip("/") for config in STATE.engine_configs.values()}
+            v5_stop = ROOT / str(STATE.runtime.get("v5_sref_stop_script") or "stop_speech_v5_sref.ps1")
+            if v5_stop.is_file():
+                subprocess.run(
+                    ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(v5_stop)],
+                    cwd=str(ROOT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False,
+                )
+            bases = {
+                runtime_setting("IRODORI_AUDIO_CPP_API_URL", STATE.engine_configs[name].get("irodori_audiocpp_api_url", "http://127.0.0.1:8091/v1/audio/speech")).split("/v1/", 1)[0].rstrip("/")
+                for name in ("standard", "voice_stable")
+                if name in STATE.engine_configs
+            }
             for base in bases:
                 try:
                     response = requests.post(base + "/shutdown", json={}, timeout=15)
@@ -287,11 +363,17 @@ def voice_state():
         for item in value["voices"]:
             if not isinstance(item, dict):
                 continue
-            reference = item.get("speaker_embedding") or item.get("reference_wav") or item.get("safetensors") or ""
-            kind = "speaker_embedding" if item.get("speaker_embedding") else ("safetensors" if item.get("safetensors") else "reference_wav")
+            if item.get("sref"):
+                reference = str(item.get("sref") or "")
+                kind = "sref"
+                file_exists = True
+            else:
+                reference = item.get("speaker_embedding") or item.get("reference_wav") or item.get("safetensors") or ""
+                kind = "speaker_embedding" if item.get("speaker_embedding") else ("safetensors" if item.get("safetensors") else "reference_wav")
+                file_exists = bool(reference and (ROOT / reference).resolve().is_file())
             items.append({"id": item.get("id", ""), "name": item.get("name", item.get("id", "")), "type": kind,
                           "enabled": item.get("enabled", True) is not False,
-                          "reference": reference, "managed": item.get("managed_by") == "irodori-voice-reader", "fileExists": bool(reference and (ROOT / reference).resolve().is_file())})
+                          "reference": reference, "managed": item.get("managed_by") == "irodori-voice-reader", "fileExists": file_exists})
         return {"ok": True, "voices": items, "disabledAutoVoices": value["disabled_auto_voices"]}
 
 
@@ -319,6 +401,18 @@ def voice_change(action, message):
             raise ValueError("Voice保存先が正しくありません。")
         if action == "import":
             kind = message.get("voiceType")
+            if kind == "sref":
+                sref_value = normalize_sref_expression(message.get("sref"))
+                record = {"id": voice_id, "name": name, "managed_by": "irodori-voice-reader", "sref": sref_value}
+                if existing is not None:
+                    record["enabled"] = existing.get("enabled", True) is not False
+                if existing is None:
+                    value["voices"].append(record)
+                else:
+                    existing.clear()
+                    existing.update(record)
+                _save_voice_config(value)
+                return {"ok": True, "voice": record}
             filename = str(message.get("fileName") or "").lower()
             if kind not in {"reference_wav", "speaker_embedding", "safetensors"}:
                 raise ValueError("未対応のVoice形式です。")
@@ -351,6 +445,8 @@ def voice_change(action, message):
         if action == "update":
             if "name" in message:
                 existing["name"] = name
+            if "sref" in message and existing.get("sref") is not None:
+                existing["sref"] = normalize_sref_expression(message.get("sref"))
             if "enabled" in message:
                 if not isinstance(message["enabled"], bool):
                     raise ValueError("Voiceの有効・無効は真偽値で指定してください。")
@@ -444,7 +540,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
         self.send_header(
                 "Access-Control-Expose-Headers",
-                "X-Irodori-Timing-Lock-Wait-Ms, X-Irodori-Timing-Lock-Hold-Ms, X-Irodori-Timing-Diagnostics, X-Irodori-Engine, X-Irodori-Model",
+                "X-Irodori-Timing-Lock-Wait-Ms, X-Irodori-Timing-Lock-Hold-Ms, X-Irodori-Timing-Diagnostics, X-Irodori-Engine, X-Irodori-Model, X-Irodori-Sref",
             )
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
@@ -539,7 +635,7 @@ class Handler(BaseHTTPRequestHandler):
                 backend_ready = bool(engine.backend.health())
                 self._send_json(200 if backend_ready else 503, {
                     "status": "ok" if backend_ready else "unavailable",
-                    "backend": "audio.cpp",
+                    "backend": "speech.cpp" if requested_engine in V5_SREF_ENGINES else "audio.cpp",
                     "device": STATE.device,
                     "host": "127.0.0.1",
                     "port": STATE.api["port"],
@@ -553,15 +649,18 @@ class Handler(BaseHTTPRequestHandler):
                     "backend_ready": backend_ready,
                 })
             elif path in {"/voices", "/v1/voices"}:
-                registry = STATE.standard_voices if self._engine_name(query=query) == "standard" else STATE.voices
-                self._send_json(200, {"voices": registry.list()})
+                requested_engine = self._engine_name(query=query)
+                registry = STATE.standard_voices if requested_engine == "standard" else STATE.voices
+                self._send_json(200, {"voices": registry.list(engine_name=requested_engine)})
             elif path in {"/settings/long-text", "/v1/settings/long-text"}:
-                _, profile = STATE.profile(engine_name=self._engine_name(query=query))
+                requested_engine = self._engine_name(query=query)
+                _, profile = STATE.profile(engine_name=requested_engine)
+                default_chars = 240 if requested_engine in V5_SREF_ENGINES else 120
                 self._send_json(200, {
                     "enabled": True,
                     "target_seconds": 25,
                     "estimated_chars_per_second": 4.8,
-                    "max_chars": int(profile.get("storyteller_target_chars") or profile.get("target_chars") or 120),
+                    "max_chars": int(profile.get("storyteller_target_chars") or profile.get("target_chars") or default_chars),
                     "priorities": ["。！？", "、", "改行", "最大文字数"],
                     "preserve_dialogue": True,
                     "keep_character_tags_separate": True,
@@ -603,6 +702,65 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/v1/reload":
                 STATE.reload()
                 self._send_json(200, {"status": "reloaded"})
+                return
+            if path == "/v1/preview/sref":
+                text = self._input(payload)
+                preview_limit = min(500, int(STATE.api["max_input_chars"]))
+                if len(text) > preview_limit:
+                    raise ValueError(f"試聴テキストは{preview_limit}文字以内にしてください。")
+                sref_normalized = normalize_sref_expression(payload.get("sref"))
+                raw_engine = payload.get("engine") or payload.get("mode") or payload.get("engine_mode")
+                requested_engine = normalize_engine(raw_engine) if raw_engine is not None else "v5_sref"
+                if requested_engine not in V5_SREF_ENGINES:
+                    self._send_json(400, {
+                        "error": "v5_sref_required",
+                        "message": "sref 試聴は v5-sref エンジン専用です。生成エンジンを Irodori v5-sref に切り替えてください。",
+                    })
+                    return
+                selected, engine = STATE.engine(payload.get("profile"), None, "preserve", requested_engine)
+                if not engine.backend.health():
+                    self._send_json(503, {
+                        "error": "backend_unavailable",
+                        "message": "v5-sref バックエンドが起動していません。生成エンジンを Irodori v5-sref に切り替えてから試聴してください。",
+                    })
+                    return
+                if not SYNTHESIS_LOCK.acquire(timeout=600):
+                    self._send_json(503, {"error": "busy", "message": "音声生成キューがタイムアウトしました。"})
+                    return
+                try:
+                    options = {
+                        "sref": sref_normalized,
+                        "voice_stable": (requested_engine == "v5_sref_stable"),
+                        "split_options": {"enabled": True, "max_chars": 240, "strategy": "v5_sref"},
+                    }
+                    if "seed" in payload:
+                        options["seed"] = int(payload["seed"])
+                    if "num_inference_steps" in payload or "num_steps" in payload:
+                        options["num_steps"] = int(payload.get("num_inference_steps", payload.get("num_steps")))
+                    trace = {}
+                    try:
+                        result = engine.synthesize(text, options, trace=trace)
+                    except requests.RequestException as exc:
+                        self._send_json(503, {
+                            "error": "backend_unavailable",
+                            "message": f"v5-sref バックエンドへ接続できません: {exc}",
+                        })
+                        return
+                    finally:
+                        _log_planner_trace(path, selected, "preserve", trace)
+                    body = result.wav_path.read_bytes()
+                    result.wav_path.unlink(missing_ok=True)
+                finally:
+                    SYNTHESIS_LOCK.release()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Content-Disposition", 'inline; filename="sref_preview.wav"')
+                self.send_header("X-Irodori-Engine", requested_engine)
+                self.send_header("X-Irodori-Model", STATE.model(requested_engine))
+                self.send_header("X-Irodori-Sref", sref_normalized)
+                self.end_headers()
+                self.wfile.write(body)
                 return
             text = self._input(payload)
             speaker_tag_policy = str(payload.get("speaker_tag_policy") or "profile").lower()
@@ -659,10 +817,17 @@ class Handler(BaseHTTPRequestHandler):
                         speaker_embedding = reference.get("path")
                     if voice_ref and speaker_embedding:
                         raise ValueError("reference WAV and speaker embedding cannot be used together")
+                    sref_val = payload.get("sref") or (reference.get("sref") if reference.get("path_mode") == "sref" else "")
+                    if sref_val:
+                        if requested_engine not in V5_SREF_ENGINES:
+                            raise ValueError("sref 指定は v5-sref エンジン専用です。")
+                        options["sref"] = normalize_sref_expression(sref_val)
                     if voice_ref:
                         options["voice_ref_path"] = str(voice_ref)
                     if speaker_embedding:
                         options["speaker_embedding_path"] = str(speaker_embedding)
+                    if requested_engine in V5_SREF_ENGINES:
+                        options["voice_stable"] = (requested_engine == "v5_sref_stable")
                     trace = {}
                     try:
                         result = engine.synthesize(text, options, trace=trace)

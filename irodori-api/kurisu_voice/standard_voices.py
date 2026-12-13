@@ -66,11 +66,17 @@ class StandardVoiceRegistry(VoiceRegistry):
                     if _slug(voice_id) not in disabled:
                         self._add(voice_id, voice_id, "speaker_embedding", path)
 
-    def list(self):
-        values = super().list()
+    def list(self, engine_name=None):
+        values = super().list(engine_name=engine_name)
         if self.source_errors:
             raise ValueError("\n".join(self.source_errors))
-        return [{**item, "fileExists": Path(self._voices[item["id"]]["path"]).is_file()} for item in values]
+        return [
+            {
+                **item,
+                "fileExists": True if item.get("type") == "sref" else Path(self._voices[item["id"]]["path"]).is_file(),
+            }
+            for item in values
+        ]
 
     def get(self, voice_id):
         self.reload()
@@ -80,6 +86,8 @@ class StandardVoiceRegistry(VoiceRegistry):
                 raise ValueError("\n".join(self.source_errors))
             raise KeyError(f"voiceが見つかりません: {key}")
         voice = self._voices[key]
+        if voice.get("type") == "sref":
+            return dict(voice)
         if not Path(voice["path"]).is_file():
             kind = "Speaker Embedding" if voice["type"] == "speaker_embedding" else "参照WAV"
             raise ValueError(f"Voice '{key}' の{kind}が見つかりません: {voice['path']}")
