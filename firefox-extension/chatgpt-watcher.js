@@ -12,12 +12,17 @@ globalThis.IvrChatgptWatcher = (() => {
       sendLabels: /^(?:send(?: message| prompt)?|submit|送信(?:する)?|メッセージを送信(?:する)?)$/iu
     },
     gemini: {
-      editors: 'rich-textarea [contenteditable="true"], rich-textarea textarea, .ql-editor[contenteditable="true"], textarea[aria-label*="prompt" i], textarea[placeholder*="Gemini" i], [contenteditable="true"][aria-label*="Gemini" i], [contenteditable="true"][aria-label*="プロンプト"], [contenteditable="true"][role="textbox"]',
+      editors: 'rich-textarea [contenteditable="true"], rich-textarea textarea, .ql-editor[contenteditable="true"], textarea[aria-label*="prompt" i], textarea[placeholder*="Gemini" i], [contenteditable="true"][aria-label*="Gemini" i], [contenteditable="true"][aria-label*="プロンプト"], [contenteditable="true"][role="textbox"], user-query textarea, [data-test-id="user-query"] textarea, .user-query-container textarea',
       composer: 'form, rich-textarea, .input-area, .input-area-container, .text-input-field, input-container, [data-test-id="composer"], [data-testid="composer"]',
-      sendButtons: '.send-button, button.submit, .send-button-container button, [data-test-id="send-button"], [data-testid="send-button"], button[aria-label*="プロンプトを送信"], button[aria-label*="Submit prompt" i], button[aria-label*="Send message" i]',
-      sendLabels: /^(?:send(?: message| prompt)?|submit(?: prompt)?|ask gemini|送信(?:する)?|メッセージを送信(?:する)?|プロンプトを送信(?:する)?)$/iu
+      sendButtons: '.send-button, button.submit, .send-button-container button, [data-test-id="send-button"], [data-testid="send-button"], button[aria-label*="プロンプトを送信"], button[aria-label*="Submit prompt" i], button[aria-label*="Send message" i], button[aria-label*="Send" i]',
+      sendLabels: /^(?:send(?: message| prompt)?|submit(?: prompt)?|ask gemini|送信(?:する)?|メッセージを送信(?:する)?|プロンプトを送信(?:する)?)(?:\s*[\(（][^\)）]{1,24}[\)）])?$/iu,
+      regenerateButtons: 'button[aria-label*="再生成"], button[aria-label*="やり直す"], button[aria-label*="再試行"], button[aria-label*="もう一度試す"], button[aria-label*="回答を修正"], button[aria-label*="Regenerate" i], button[aria-label*="Try again" i], button[aria-label*="Retry" i], button[aria-label*="Redo" i]',
+      regenerateLabels: /^(?:回答を再生成|再生成|やり直す|回答をやり直す|再試行|もう一度試す|別の回答案|別のモデルでやり直す|回答を修正|regenerate(?: response)?|try again|retry|redo)(?:\s*[\(（][^\)）]{1,24}[\)）])?$/iu,
+      editUpdateLabels: /^(?:更新|保存して送信|update|save(?:\s*&\s*submit)?)$/iu
     }
   };
+  const IGNORED_INTERACTION_KEYS = /^(?:Shift|Control|Alt|Meta|Escape|Tab|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|PageUp|PageDown|Home|End|F\d+)$/;
+  const GEMINI_STOP_SELECTORS = 'button[aria-label*="Stop response" i], button[aria-label*="Stop generating" i], button[aria-label*="Stop streaming" i], button[aria-label*="回答を停止"], button[aria-label*="応答を停止"], button[aria-label*="生成を停止"], button[aria-label*="生成を中止"], button[aria-label*="回答の生成を停止"], button.stop, [data-test-id="stop-button"], [data-testid="stop-button"]';
   function start({
     api, doc, win, getAdapter, request, hash, toast,
     settleMs = 1200, scanMs = 100, baselineQuietMs = 2400, inferredGuardMs = 5000
@@ -25,7 +30,7 @@ globalThis.IvrChatgptWatcher = (() => {
     let settings = { chatgptEnabled: false, geminiEnabled: false, readCodeBlocks: false, timingDebug: false };
     let siteName = "", route = "", chatPath = "", routeChangedAt = 0;
     let pending = null, draft = null, serial = 0, timer = 0, scanTimer = 0, baselineTimer = 0;
-    let baselineReady = false, observer = null, interval = 0, stopped = false, lastDiagKey = "";
+    let baselineReady = false, observer = null, interval = 0, stopped = false, lastDiagKey = "", lastDiag = null, lastEnabledPressAt = 0, lastTrustedInteractionAt = 0;
     const fallbackIds = new WeakMap();
     const knownUsers = new Set();
     const knownUserPositions = new Set();
@@ -51,8 +56,12 @@ globalThis.IvrChatgptWatcher = (() => {
       const key = `${site}|${pending?.serial || 0}|${phase}|${reason}`;
       if (key === lastDiagKey) return;
       lastDiagKey = key;
+      lastDiag = { phase, reason, ...detail };
       if (typeof console !== "undefined" && typeof console.info === "function") {
         console.info("[Irodori][watcher]", { site, attempt: pending?.serial || 0, phase, ...detail });
+      }
+      if (phase === "waiting_user" || phase === "waiting_answer" || phase === "waiting_stream") {
+        trace(`${site}_watcher_diag`, { attempt: pending?.serial || 0, phase, ...detail });
       }
     }
     function userTextMatches(expected, actual, site) {
@@ -91,6 +100,7 @@ globalThis.IvrChatgptWatcher = (() => {
     function resetPending() {
       serial += 1;
       pending = null;
+      lastDiag = null;
       win.clearTimeout(timer);
       timer = 0;
     }
@@ -104,6 +114,7 @@ globalThis.IvrChatgptWatcher = (() => {
       a.candidates().forEach((node) => knownAnswers.add(nodeId(a, node)));
     }
     function snapshotKnown() {
+      if (pending) return;
       const a = adapter();
       if (!a) return;
       a.userMessages().forEach((node, index) => rememberUser(a, node, index));
@@ -117,6 +128,7 @@ globalThis.IvrChatgptWatcher = (() => {
       knownAnswers.clear();
       baselineReady = false;
       routeChangedAt = Date.now();
+      lastTrustedInteractionAt = 0;
       snapshotKnown();
       baselineTimer = win.setTimeout(() => {
         baselineTimer = 0;
@@ -180,13 +192,28 @@ globalThis.IvrChatgptWatcher = (() => {
       }
       beginBaseline();
     }
+    function targetElement(target) {
+      if (!target) return null;
+      return typeof target.closest === "function" ? target : (target.parentElement || null);
+    }
+    function eventTargetElement(event) {
+      const raw = typeof event?.composedPath === "function"
+        ? (event.composedPath()[0] || event.target)
+        : event?.target;
+      return targetElement(raw);
+    }
     function readEditor(editor) {
-      return normalize(editor?.value ?? editor?.innerText ?? editor?.textContent);
+      if (!editor) return "";
+      const raw = typeof editor.value === "string" && editor.value.trim()
+        ? editor.value
+        : (editor.innerText || editor.textContent || editor.value || "");
+      return normalize(raw);
     }
     function editorFor(target, explicitSend = false) {
+      const el = targetElement(target);
       const config = siteConfig();
-      if (target?.matches?.(config.editors)) return target;
-      const root = target?.closest?.(config.composer);
+      if (el?.matches?.(config.editors)) return el;
+      const root = el?.closest?.(config.composer);
       const within = root?.querySelector?.(config.editors);
       if (within) return within;
       const editors = [...doc.querySelectorAll(config.editors)].filter(visible);
@@ -195,14 +222,17 @@ globalThis.IvrChatgptWatcher = (() => {
     function begin(editor, trigger, explicitSend = false) {
       context();
       const a = adapter();
-      if (!a || !enabled() || !editor) return;
-      let text = readEditor(editor);
-      if (!text && explicitSend && draft && Date.now() - draft.at < 3000) {
+      if (!a || !enabled() || (!editor && !explicitSend)) return;
+      let text = trigger === "regenerate" ? "" : readEditor(editor);
+      if (!text && explicitSend && trigger !== "regenerate" && draft && Date.now() - draft.at < 3000) {
         text = draft.text;
       }
       if (!text && !explicitSend) return;
-      // A single send can emit keydown, click and submit in quick succession.
-      if (pending && pending.text === text && Date.now() - pending.sentAt < 2500) return;
+      // A single send can emit pointerdown, keydown, click and submit in quick succession.
+      if (pending && Date.now() - pending.sentAt < 2500 &&
+          (pending.text === text || (!text && trigger !== "regenerate") || (!pending.text && pending.trigger !== "regenerate"))) {
+        return;
+      }
       const users = a.userMessages();
       const answers = a.candidates();
       resetPending();
@@ -213,10 +243,14 @@ globalThis.IvrChatgptWatcher = (() => {
         conversation: a.conversationId() || route,
         beforeUsers: new Set(users.map((node) => nodeId(a, node))),
         beforeAnswers: new Set(answers.map((node) => nodeId(a, node))),
+        beforeAnswerNodes: new WeakSet(answers),
+        beforeLastAnswerText: answers.length ? a.text(answers.at(-1)) : "",
         userId: "",
         userNode: null,
         userIndex: -1,
         userText: "",
+        answerId: "",
+        sawStreaming: false,
         signature: "",
         serial: ++serial,
         trigger,
@@ -227,36 +261,131 @@ globalThis.IvrChatgptWatcher = (() => {
       trace(`${siteName}_prompt_sent`, { attempt: pending.serial, trigger, text_length: text.length });
       queueScan();
     }
-    function clicked(event) {
+    function isSendButton(a, config, button, editor, attrLabel, textLabel = "") {
+      if (button.matches?.(config.sendButtons)) return true;
+      if (a.name === "gemini") {
+        const hasSendIcon = Boolean(button.querySelector?.('mat-icon[fonticon="send"], [data-mat-icon-name="send"], .send-button-icon, [data-icon="send"]'));
+        const combinedLabel = `${attrLabel} ${textLabel}`.trim();
+        if (hasSendIcon && !/feedback|フィードバック|report|問題/iu.test(combinedLabel)) return true;
+        if (attrLabel && config.sendLabels.test(attrLabel) && !/feedback|フィードバック/iu.test(attrLabel)) return true;
+        if (textLabel && textLabel.length <= 48 && config.sendLabels.test(textLabel) && !/feedback|フィードバック/iu.test(textLabel)) return true;
+      } else if ((attrLabel && config.sendLabels.test(attrLabel)) ||
+          (textLabel && textLabel.length <= 48 && config.sendLabels.test(textLabel))) {
+        return true;
+      }
+      return Boolean(button.matches?.('button[type="submit"], input[type="submit"]') && editor &&
+        (button.form?.contains?.(editor) || button.closest?.("form")?.contains?.(editor)));
+    }
+    function isRegenerateButton(a, config, button, attrLabel, textLabel = "") {
+      if (a.name !== "gemini") return false;
+      if (config.regenerateButtons && button.matches?.(config.regenerateButtons)) return true;
+      if (attrLabel && config.regenerateLabels?.test(attrLabel)) return true;
+      if (textLabel && textLabel.length <= 48 && config.regenerateLabels?.test(textLabel)) return true;
+      const hasRefreshIcon = Boolean(button.querySelector?.('mat-icon[fonticon="refresh"], mat-icon[fonticon="autorenew"], mat-icon[fonticon="replay"], [data-mat-icon-name="refresh"], [data-mat-icon-name="autorenew"], [data-mat-icon-name="replay"]'));
+      return Boolean(hasRefreshIcon && /再生成|再試行|やり直す|redo|regenerate|try again|retry/iu.test(`${attrLabel} ${textLabel}`));
+    }
+    function isEditUpdateButton(a, config, button, attrLabel, textLabel = "") {
+      if (a.name !== "gemini") return false;
+      if (!button.closest?.('user-query, [data-test-id="user-query"], .user-query-container')) return false;
+      if (attrLabel && config.editUpdateLabels?.test(attrLabel)) return true;
+      return Boolean(textLabel && textLabel.length <= 32 && config.editUpdateLabels?.test(textLabel));
+    }
+    function traceIgnoredSend(a, trigger, node, textLen = 0, labelText = "") {
+      if (a?.name !== "gemini") return;
+      const inComposer = Boolean(node?.closest?.(siteConfig().composer));
+      const shortLabel = labelText ? String(labelText).slice(0, 40) : "";
+      diag("send_ignored", { trigger, tag: String(node?.tagName || "").toLowerCase(), disabled: Boolean(node?.disabled), inComposer, ...(shortLabel ? { label: shortLabel } : {}), textLength: textLen });
+      trace("gemini_send_ignored", { trigger, tag: String(node?.tagName || "").toLowerCase(), disabled: Boolean(node?.disabled), in_composer: inComposer, ...(shortLabel ? { label: shortLabel } : {}), text_length: textLen });
+    }
+    function handleButtonPress(event, trigger) {
       if (!event.isTrusted) return;
-      const button = event.target?.closest?.('button, [role="button"]');
-      if (!button || button.disabled || button.getAttribute("aria-disabled") === "true") return;
+      if (typeof event.button === "number" && event.button !== 0) return;
+      lastTrustedInteractionAt = Date.now();
+      const a = adapter();
+      if (!a || !enabled()) return;
+      const button = eventTargetElement(event)?.closest?.('button, [role="button"], [role="menuitem"], [role="option"]');
+      if (!button) return;
+      const disabled = Boolean(button.disabled) || button.getAttribute?.("aria-disabled") === "true";
       const config = siteConfig();
+      const attrLabel = `${button.getAttribute?.("aria-label") || ""} ${button.getAttribute?.("title") || ""}`.trim();
+      const textLabel = normalize(button.innerText || button.textContent || "").slice(0, 64);
+      const label = attrLabel || textLabel;
       const editor = editorFor(button, true);
-      if (!editor) return;
-      const label = `${button.getAttribute("aria-label") || ""} ${button.getAttribute("title") || ""}`.trim();
-      const explicit = button.matches(config.sendButtons) || config.sendLabels.test(label);
-      const submit = button.matches('button[type="submit"], input[type="submit"]') &&
-        Boolean(button.form?.contains?.(editor) || button.closest?.("form")?.contains?.(editor));
-      if (!explicit && !submit) return;
-      begin(editor, "click", true);
+      if (isRegenerateButton(a, config, button, attrLabel, textLabel) ||
+          isEditUpdateButton(a, config, button, attrLabel, textLabel)) {
+        if (disabled && !(trigger === "click" && Date.now() - lastEnabledPressAt < 1000)) {
+          traceIgnoredSend(a, `${trigger}_regen`, button, 0, label);
+          return;
+        }
+        if (trigger === "pointerdown") lastEnabledPressAt = Date.now();
+        begin(editor, "regenerate", true);
+        return;
+      }
+      if (!isSendButton(a, config, button, editor, attrLabel, textLabel)) {
+        if (a.name === "gemini" && button.closest?.(config.composer)) {
+          traceIgnoredSend(a, `${trigger}_non_send`, button, readEditor(editor).length, label);
+        }
+        return;
+      }
+      if (disabled && !(trigger === "click" && Date.now() - lastEnabledPressAt < 1000)) {
+        traceIgnoredSend(a, trigger, button, readEditor(editor).length, label);
+        return;
+      }
+      if (trigger === "pointerdown") lastEnabledPressAt = Date.now();
+      begin(editor, trigger, true);
+    }
+    function pointerdown(event) {
+      handleButtonPress(event, "pointerdown");
+    }
+    function clicked(event) {
+      handleButtonPress(event, "click");
     }
     function keydown(event) {
-      if (!event.isTrusted || event.key !== "Enter" || event.isComposing || event.shiftKey) return;
-      const editor = event.target?.closest?.(siteConfig().editors);
-      if (!editor) return;
-      begin(editor, "enter");
+      if (!event.isTrusted) return;
+      if (!event.isComposing && !IGNORED_INTERACTION_KEYS.test(String(event.key || ""))) {
+        lastTrustedInteractionAt = Date.now();
+      }
+      if (event.key !== "Enter" || event.isComposing || event.shiftKey || event.altKey) return;
+      const el = eventTargetElement(event);
+      const config = siteConfig();
+      const editor = el?.closest?.(config.editors) || editorFor(el, false);
+      const a = adapter();
+      if (!editor) {
+        if (a?.name === "gemini" && enabled() && el?.matches?.('textarea, [contenteditable="true"], [role="textbox"]')) {
+          traceIgnoredSend(a, "enter_unmatched_editor", el, 0);
+        }
+        return;
+      }
+      const text = readEditor(editor);
+      const hasDraft = Boolean(draft && Date.now() - draft.at < 3000);
+      const composer = editor.closest?.(config.composer);
+      const hasAttachment = Boolean(composer?.querySelector?.('user-query-file-carousel, [data-test-id*="file-preview"], [data-test-id*="attachment"], .file-preview-container, img'));
+      if (!text && !hasDraft && !hasAttachment) {
+        traceIgnoredSend(a, "enter_empty", editor, 0);
+        return;
+      }
+      begin(editor, "enter", a?.name === "gemini");
     }
     function submit(event) {
       if (!event.isTrusted) return;
-      begin(editorFor(event.target), "submit");
+      begin(editorFor(eventTargetElement(event)), "submit");
     }
     function input(event) {
       if (!event.isTrusted) return;
-      const editor = event.target?.closest?.(siteConfig().editors);
+      const el = eventTargetElement(event);
+      const editor = el?.closest?.(siteConfig().editors);
       if (!editor) return;
       const text = readEditor(editor);
       draft = text ? { text, at: Date.now() } : null;
+    }
+    function hasNewAnswerAfter(a, user) {
+      if (a.userMessages().at(-1) !== user) return false;
+      for (const node of a.candidates()) {
+        if (node === user || user.contains(node) || node.contains(user)) continue;
+        if (!(user.compareDocumentPosition(node) & 4)) continue;
+        if (!pending.beforeAnswers.has(nodeId(a, node))) return true;
+      }
+      return false;
     }
     function pendingUser(a) {
       const users = a.userMessages();
@@ -282,6 +411,11 @@ globalThis.IvrChatgptWatcher = (() => {
       }
       const latestText = normalize(a.userText(latest));
       if (!userTextMatches(pending.text, latestText, a.name)) {
+        if (a.name === "gemini" && !pending.inferred && !latestText && hasNewAnswerAfter(a, latest)) {
+          diag("user_matched_empty_fallback", { reason: "empty_user_text_with_new_answer", expectedLen: pending.text.length, userCount: users.length });
+          trace(`${a.name}_user_matched_fallback`, { attempt: pending.serial, reason: "empty_user_text_with_new_answer", expected_len: pending.text.length });
+          return { node: latest, index: users.length - 1 };
+        }
         diag("waiting_user", { reason: "text_mismatch", expectedLen: pending.text.length, actualLen: latestText.length });
         return null;
       }
@@ -381,32 +515,165 @@ globalThis.IvrChatgptWatcher = (() => {
       armFromUser(a, candidate.node, candidate.index);
       queueScan();
     }
+    function hasGeminiStopButton(a, latest) {
+      if (latest && typeof a.streamingReason === "function" && a.streamingReason(latest) === "stop_button") {
+        return true;
+      }
+      const byAttr = [...doc.querySelectorAll(GEMINI_STOP_SELECTORS)].some((btn) =>
+        Boolean(btn?.matches?.(GEMINI_STOP_SELECTORS)) &&
+        !btn.disabled &&
+        btn.getAttribute?.("aria-disabled") !== "true" &&
+        visible(btn)
+      );
+      if (byAttr) return true;
+      return [...doc.querySelectorAll("button")].some((btn) =>
+        Boolean(btn?.querySelector?.('mat-icon[fonticon="stop"], [data-mat-icon-name="stop"], .stop-icon')) &&
+        !btn.disabled &&
+        btn.getAttribute?.("aria-disabled") !== "true" &&
+        visible(btn)
+      );
+    }
+    function considerGeminiLiveGeneration(a) {
+      if (a.name !== "gemini" || !baselineReady || pending) return;
+      if (!(lastTrustedInteractionAt > routeChangedAt && Date.now() - lastTrustedInteractionAt <= 20000)) return;
+      const candidates = a.candidates();
+      const latest = candidates.at(-1) || null;
+      const latestId = latest ? nodeId(a, latest) : "";
+      const isNewStreaming = Boolean(latest && !knownAnswers.has(latestId) && a.streaming(latest));
+      const stopActive = hasGeminiStopButton(a, latest);
+      if (!isNewStreaming && !stopActive) return;
+      const users = a.userMessages();
+      const lastUser = users.at(-1) || null;
+      const userAfterLatest = Boolean(latest && lastUser && latest !== lastUser &&
+        !latest.contains?.(lastUser) && !lastUser.contains?.(latest) &&
+        (latest.compareDocumentPosition(lastUser) & 4));
+      const prior = isNewStreaming ? candidates.slice(0, -1) : candidates;
+      const allowSameNodeUpdate = !isNewStreaming && !userAfterLatest && Boolean(latest);
+      resetPending();
+      pending = {
+        text: "",
+        sentAt: Date.now(),
+        started: Date.now(),
+        conversation: a.conversationId() || route,
+        beforeUsers: new Set(users.map((node) => nodeId(a, node))),
+        beforeAnswers: new Set(prior.map((node) => nodeId(a, node))),
+        beforeAnswerNodes: new WeakSet(prior),
+        beforeLastAnswerText: latest ? a.text(latest) : "",
+        userId: "",
+        userNode: null,
+        userIndex: -1,
+        userText: "",
+        answerId: "",
+        sawStreaming: false,
+        allowSameNodeUpdate,
+        matchedSameNode: false,
+        signature: "",
+        serial: ++serial,
+        trigger: "live_generation",
+        inferred: true
+      };
+      diag("live_generation_armed", { isNewStreaming, stopActive, allowSameNodeUpdate, candidateCount: candidates.length });
+      trace("gemini_live_generation_armed", {
+        attempt: pending.serial,
+        is_new_streaming: isNewStreaming,
+        stop_active: stopActive,
+        allow_same_node_update: allowSameNodeUpdate,
+        candidate_count: candidates.length
+      });
+    }
+    function pendingGeminiAnswer(a) {
+      const candidates = a.candidates();
+      if (!candidates.length) {
+        diag("waiting_answer", { reason: "no_candidates", candidateCount: 0 });
+        return null;
+      }
+      const latest = candidates.at(-1);
+      const latestId = nodeId(a, latest);
+      if (pending.answerId && latestId === pending.answerId) {
+        return { node: latest, index: candidates.length - 1 };
+      }
+      const lastUser = a.userMessages().at(-1);
+      if (lastUser && latest !== lastUser && !latest.contains?.(lastUser) && !lastUser.contains?.(latest) &&
+          (latest.compareDocumentPosition(lastUser) & 4)) {
+        diag("waiting_answer", { reason: "waiting_answer_after_latest_user", candidateCount: candidates.length });
+        return null;
+      }
+      const isNew = !pending.beforeAnswers.has(latestId) &&
+        !(pending.beforeAnswerNodes && pending.beforeAnswerNodes.has(latest)) &&
+        !knownAnswers.has(latestId);
+      if (pending.trigger === "regenerate") {
+        const streamingNow = Boolean(a.streaming(latest));
+        if (streamingNow) pending.sawStreaming = true;
+        const currentText = a.text(latest);
+        const changedText = Boolean(currentText && currentText !== pending.beforeLastAnswerText);
+        if (!isNew && !streamingNow && !pending.sawStreaming && !changedText) {
+          diag("waiting_answer", { reason: "waiting_regenerate_update", candidateCount: candidates.length });
+          return null;
+        }
+        if (!isNew) pending.matchedSameNode = true;
+      } else if (pending.trigger === "live_generation" && pending.allowSameNodeUpdate) {
+        const currentText = a.text(latest);
+        const changedText = Boolean(currentText && currentText !== pending.beforeLastAnswerText);
+        if (!isNew && !changedText) {
+          diag("waiting_answer", { reason: "still_before_answer", candidateCount: candidates.length });
+          return null;
+        }
+        if (!isNew) pending.matchedSameNode = true;
+      } else if (!isNew) {
+        diag("waiting_answer", { reason: "still_before_answer", candidateCount: candidates.length });
+        return null;
+      }
+      if (!pending.answerId) {
+        pending.answerId = latestId;
+        diag("answer_locked", { candidateIndex: candidates.length - 1 });
+        trace(`${a.name}_answer_locked`, { attempt: pending.serial, candidate_count: candidates.length });
+      }
+      return { node: latest, index: candidates.length - 1 };
+    }
+    function resolvePendingAnswer(a) {
+      if (a.name === "gemini") {
+        const answerInfo = pendingGeminiAnswer(a);
+        return answerInfo ? { answer: answerInfo.node, turnIndex: answerInfo.index } : null;
+      }
+      const user = pendingUser(a);
+      if (!user) return null;
+      if (!pending.userId) {
+        pending.userId = nodeId(a, user.node);
+        pending.userIndex = user.index;
+        pending.userText = normalize(a.userText(user.node));
+        pending.userNode = user.node;
+        diag("user_matched", { userIndex: user.index });
+        trace(`${siteName}_user_matched`, { attempt: pending.serial });
+      }
+      const answer = answerAfter(a, user.node);
+      if (!answer) {
+        diag("waiting_answer", { reason: "no_answer_after_user", candidateCount: a.candidates().length });
+        return null;
+      }
+      return { answer, turnIndex: user.index };
+    }
     function scan() {
       context();
       const a = adapter();
       if (stopped || !a || !enabled()) return;
+      considerGeminiLiveGeneration(a);
+      if (!pending && a.name === "gemini" && baselineReady) {
+        a.candidates().forEach((node) => {
+          if (!a.streaming(node)) knownAnswers.add(nodeId(a, node));
+        });
+      }
       if (pending) {
         if (Date.now() - pending.started > 5 * 60 * 1000) {
-          diag("timeout", { matchedUser: Boolean(pending.userId) });
-          trace(`${siteName}_detection_timeout`, { attempt: pending.serial, matchedUser: Boolean(pending.userId) });
+          const prevDiag = lastDiag;
+          diag("timeout", { matchedUser: Boolean(pending.userId || pending.answerId), last_phase: prevDiag?.phase || "", last_reason: prevDiag?.reason || "" });
+          trace(`${siteName}_detection_timeout`, { attempt: pending.serial, matchedUser: Boolean(pending.userId || pending.answerId), last_phase: prevDiag?.phase || "", last_reason: prevDiag?.reason || "" });
           resetPending();
           markCurrentKnown(a);
           return;
         }
         if (pending.finalizing) return;
-        const user = pendingUser(a);
-        if (!user) return;
-        if (!pending.userId) {
-          pending.userId = nodeId(a, user.node);
-          pending.userIndex = user.index;
-          pending.userText = normalize(a.userText(user.node));
-          pending.userNode = user.node;
-          diag("user_matched", { userIndex: user.index });
-          trace(`${siteName}_user_matched`, { attempt: pending.serial });
-        }
-        const answer = answerAfter(a, user.node);
-        if (!answer) {
-          diag("waiting_answer", { reason: "no_answer_after_user", candidateCount: a.candidates().length });
+        const resolved = resolvePendingAnswer(a);
+        if (!resolved) {
           if (timer) {
             win.clearTimeout(timer);
             timer = 0;
@@ -414,6 +681,7 @@ globalThis.IvrChatgptWatcher = (() => {
           pending.signature = "";
           return;
         }
+        const { answer, turnIndex } = resolved;
         const text = a.text(answer);
         const streamReason = typeof a.streamingReason === "function"
           ? a.streamingReason(answer)
@@ -427,7 +695,7 @@ globalThis.IvrChatgptWatcher = (() => {
           pending.signature = "";
           return;
         }
-        const signature = `${answerIdentity(a, answer, user.index)}|${text}`;
+        const signature = `${answerIdentity(a, answer, turnIndex)}|${text}`;
         if (timer && pending.signature === signature) return;
         win.clearTimeout(timer);
         pending.signature = signature;
@@ -451,12 +719,11 @@ globalThis.IvrChatgptWatcher = (() => {
       };
       const a = adapter();
       if (!a) return retry();
-      const user = pendingUser(a);
-      if (!user) return retry();
-      const answer = answerAfter(a, user.node);
-      if (!answer) return retry();
+      const first = resolvePendingAnswer(a);
+      if (!first) return retry();
+      const { answer, turnIndex } = first;
       const text = a.text(answer);
-      const signature = `${answerIdentity(a, answer, user.index)}|${text}`;
+      const signature = `${answerIdentity(a, answer, turnIndex)}|${text}`;
       if (!text || a.streaming(answer) || signature !== expectedSignature) return retry();
       try {
         const textHash = await hash(text);
@@ -464,15 +731,17 @@ globalThis.IvrChatgptWatcher = (() => {
         if (stopped || !enabled() || !pending || pending.serial !== token) return;
         const refreshed = adapter();
         if (!refreshed) return retry();
-        const refreshedUser = pendingUser(refreshed);
-        const refreshedAnswer = refreshedUser && answerAfter(refreshed, refreshedUser.node);
-        if (!refreshedUser || !refreshedAnswer) return retry();
+        const second = resolvePendingAnswer(refreshed);
+        if (!second) return retry();
+        const { answer: refreshedAnswer, turnIndex: refreshedTurnIndex } = second;
         const refreshedText = refreshed.text(refreshedAnswer);
-        const refreshedSignature = `${answerIdentity(refreshed, refreshedAnswer, refreshedUser.index)}|${refreshedText}`;
+        const refreshedSignature = `${answerIdentity(refreshed, refreshedAnswer, refreshedTurnIndex)}|${refreshedText}`;
         if (refreshedText !== text || refreshedSignature !== expectedSignature || refreshed.streaming(refreshedAnswer)) return retry();
         const conversation = pending.conversation || refreshed.conversationId() || route;
-        const messageId = answerIdentity(refreshed, refreshedAnswer, refreshedUser.index);
-        const answerKey = `${siteName}|${conversation}|${messageId}`;
+        const messageId = answerIdentity(refreshed, refreshedAnswer, refreshedTurnIndex);
+        const answerKey = (pending.trigger === "regenerate" || pending.matchedSameNode)
+          ? `${siteName}|${conversation}|${messageId}|regen|${textHash.slice(0, 12)}`
+          : `${siteName}|${conversation}|${messageId}`;
         if (seenAnswers.has(answerKey)) {
           trace(`${siteName}_duplicate_skip`, { attempt: token, answer_key: answerKey });
           resetPending();
@@ -484,11 +753,13 @@ globalThis.IvrChatgptWatcher = (() => {
         const answerPayload = { conversationId: conversation, messageId, textHash };
         const result = await request("enqueue", { text, source: siteName, answer: answerPayload });
         rememberAnswer(answerKey);
+        knownAnswers.add(nodeId(refreshed, refreshedAnswer));
         // Engine startup can delay enqueue. Do not erase a newer user turn
         // submitted while this answer was waiting for the background reply.
         if (pending && pending.serial === token) {
           pending = null;
           draft = null;
+          lastTrustedInteractionAt = 0;
           markCurrentKnown(refreshed);
         }
         diag("enqueue_result", { queued: Boolean(result?.queued), ignored: Boolean(result?.ignored), duplicate: Boolean(result?.duplicate) });
@@ -508,11 +779,15 @@ globalThis.IvrChatgptWatcher = (() => {
     function changed(changes, area) {
       if (area !== "local") return;
       if (changes.timingDebug) settings.timingDebug = Boolean(changes.timingDebug.newValue);
+      if (changes.readCodeBlocks) settings.readCodeBlocks = Boolean(changes.readCodeBlocks.newValue);
       let reset = false;
-      for (const key of ["chatgptEnabled", "geminiEnabled", "readCodeBlocks"]) {
-        if (changes[key]) {
-          settings[key] = Boolean(changes[key].newValue);
-          reset = true;
+      const activeKey = adapter()?.enabledKey;
+      for (const key of ["chatgptEnabled", "geminiEnabled"]) {
+        if (!changes[key]) continue;
+        const nextVal = Boolean(changes[key].newValue);
+        if (nextVal !== settings[key]) {
+          settings[key] = nextVal;
+          if (key === activeKey) reset = true;
         }
       }
       if (reset) {
@@ -523,6 +798,7 @@ globalThis.IvrChatgptWatcher = (() => {
       queueScan();
     }
     doc.addEventListener("input", input, true);
+    doc.addEventListener("pointerdown", pointerdown, true);
     doc.addEventListener("click", clicked, true);
     doc.addEventListener("keydown", keydown, true);
     doc.addEventListener("submit", submit, true);
@@ -556,6 +832,7 @@ globalThis.IvrChatgptWatcher = (() => {
       win.clearTimeout(scanTimer); win.clearTimeout(baselineTimer); win.clearInterval(interval);
       observer?.disconnect();
       doc.removeEventListener("input", input, true);
+      doc.removeEventListener("pointerdown", pointerdown, true);
       doc.removeEventListener("click", clicked, true);
       doc.removeEventListener("keydown", keydown, true);
       doc.removeEventListener("submit", submit, true);

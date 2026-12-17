@@ -75,19 +75,53 @@ function Run([string]$Exe,[string[]]$Arguments){
 }
 . (Join-Path $PSScriptRoot 'downloads.ps1')
 function Get-Gpu {
+    $hasVulkan = Test-Path -LiteralPath (Join-Path $env:WINDIR 'System32\vulkan-1.dll') -PathType Leaf
+    $adapterName = ''
+    $vendor = ''
+    try {
+        $controllers = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -and $_.Name -notmatch 'Microsoft Basic Display|Remote Display' })
+        $preferred = @($controllers | Where-Object { $_.Name -match '(?i)nvidia|amd|radeon|intel|arc' } | Select-Object -First 1)
+        $picked = if ($preferred.Count) { $preferred[0] } elseif ($controllers.Count) { $controllers[0] } else { $null }
+        if ($picked) {
+            $adapterName = ([string]$picked.Name).Trim()
+            if ($adapterName -match '(?i)nvidia|geforce|quadro|rtx|gtx') { $vendor = 'nvidia' }
+            elseif ($adapterName -match '(?i)amd|radeon') { $vendor = 'amd' }
+            elseif ($adapterName -match '(?i)intel|arc|uhd|iris') { $vendor = 'intel' }
+            else { $vendor = 'other' }
+        }
+    } catch {}
     $smi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
     if ($smi) {
         $saved=$ErrorActionPreference
         try{$ErrorActionPreference='Continue';$rows = @(& $smi.Source '--query-gpu=name,compute_cap,driver_version' '--format=csv,noheader' 2>$null);$row=$rows | Select-Object -First 1}finally{$ErrorActionPreference=$saved}
         if ($LASTEXITCODE -eq 0 -and $row -match '^(.+?),\s*(\d+)\.(\d+),\s*(.+)$') {
-            return [pscustomobject]@{ name=$Matches[1].Trim(); arch=($Matches[2]+$Matches[3]); driver=$Matches[4].Trim() }
+            $smiName = $Matches[1].Trim()
+            return [pscustomobject]@{ name=$smiName; arch=($Matches[2]+$Matches[3]); driver=$Matches[4].Trim(); vulkan=$hasVulkan; adapterName=$smiName; vendor='nvidia' }
         }
     }
-    return [pscustomobject]@{ name='NVIDIA CUDA GPUを確認できません'; arch=''; driver='' }
+    if ($adapterName) {
+        return [pscustomobject]@{ name=("NVIDIA CUDA GPUを確認できません（検出GPU: $adapterName）"); arch=''; driver=''; vulkan=$hasVulkan; adapterName=$adapterName; vendor=$vendor }
+    }
+    return [pscustomobject]@{ name='NVIDIA CUDA GPUを確認できません'; arch=''; driver=''; vulkan=$false; adapterName=''; vendor='' }
+}
+function Get-RecommendedPddMode($Gpu){
+    $arch = if($Gpu -and $Gpu.PSObject.Properties['arch']){[string]$Gpu.arch}else{''}
+    $vulkan = if($Gpu -and $Gpu.PSObject.Properties['vulkan']){[bool]$Gpu.vulkan}else{$false}
+    if($arch -or $vulkan){return 'both'}
+    return 'pdd2'
 }
 function Get-GpuSetupMessage($Gpu){
-    if($Gpu.arch){return 'NVIDIA GPUを検出しました。GPU対応版の音声エンジンを準備します。'}
-    return "NVIDIA GPUを自動検出できませんでした。`r`n`r`nこのまま進むとCPU版で音声生成を行います。CPU版では、音声生成に長い時間がかかる場合があります。`r`n`r`nNVIDIAのグラフィックボードを搭載している場合でも、ドライバーやPCの設定などが原因で検出できないことがあります。`r`n`r`n原因が分からない場合は、搭載しているグラフィックボードの名前を確認し、既存のAI相談機能を利用してChatGPTに相談してください。`r`nGPU名を自動取得できない場合は、タスク マネージャーの「パフォーマンス」→「GPU」などで名前を確認し、AI-support.batの相談文に手入力してください。"
+    $arch = if($Gpu -and $Gpu.PSObject.Properties['arch']){[string]$Gpu.arch}else{''}
+    $vulkan = if($Gpu -and $Gpu.PSObject.Properties['vulkan']){[bool]$Gpu.vulkan}else{$false}
+    $adapterName = if($Gpu -and $Gpu.PSObject.Properties['adapterName']){[string]$Gpu.adapterName}else{''}
+    if($arch){
+        $pddNote = if($vulkan){"`r`n`r`nv3（CUDA）に加えて、v5-pdd4 / v5-pdd2 もGPU（Vulkan）で高速動作します。"}else{"`r`n`r`nv3 はCUDA GPUで動作します。v5-pdd4 / v5-pdd2 を追加する場合は利用環境に合わせてGPU/CPUを切り替えられます。"}
+        return ('NVIDIA GPUを検出しました。GPU対応版の音声エンジンを準備します。' + $pddNote)
+    }
+    if($vulkan -and $adapterName){
+        return "NVIDIA GPUを自動検出できませんでした。`r`n`r`n通常版（v3）はCPU版で音声生成を行います。CPU版では、音声生成に長い時間がかかる場合があります。`r`n一方で、検出されたGPU（$adapterName / Vulkan対応）では v5-pdd4 / v5-pdd2 をGPUモードで高速動作させられます。`r`n`r`nNVIDIAのグラフィックボードを搭載している場合でも、ドライバーやPCの設定などが原因で検出できないことがあります。`r`nGPU名を自動取得できない場合は、タスク マネージャーの「パフォーマンス」→「GPU」などで名前を確認し、AI-support.batの相談文に手入力してください。"
+    }
+    return "NVIDIA GPUを自動検出できませんでした。`r`n`r`nこのまま進むとCPU版で音声生成を行います。CPU版では、音声生成に長い時間がかかる場合があります。`r`n`r`nv5蒸留モデルを追加する場合は、2ステップで高速な「v5-pdd2（CPU）」がおすすめです。`r`n`r`nNVIDIAのグラフィックボードを搭載している場合でも、ドライバーやPCの設定などが原因で検出できないことがあります。`r`n`r`n原因が分からない場合は、搭載しているグラフィックボードの名前を確認し、既存のAI相談機能を利用してChatGPTに相談してください。`r`nGPU名を自動取得できない場合は、タスク マネージャーの「パフォーマンス」→「GPU」などで名前を確認し、AI-support.batの相談文に手入力してください。"
 }
 function Get-Python {
     $candidates = @((Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'))

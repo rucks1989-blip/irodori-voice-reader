@@ -19,6 +19,7 @@ $env:PYTHONIOENCODING = "utf-8"
 $runtimeConfigPath = Join-Path $root "config\runtime.json"
 $backendStartScript = "start_audiocpp_irodori.ps1"
 $v5StartScript = "start_speech_v5_sref.ps1"
+$pddStartScript = "start_speech_v5_pdd.ps1"
 if (Test-Path -LiteralPath $runtimeConfigPath) {
     $runtimeConfig = Get-Content -LiteralPath $runtimeConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($runtimeConfig.backend_start_script) {
@@ -26,6 +27,9 @@ if (Test-Path -LiteralPath $runtimeConfigPath) {
     }
     if ($runtimeConfig.v5_sref_start_script) {
         $v5StartScript = [string]$runtimeConfig.v5_sref_start_script
+    }
+    if ($runtimeConfig.v5_pdd_start_script) {
+        $pddStartScript = [string]$runtimeConfig.v5_pdd_start_script
     }
 }
 $selectedBackend = if (-not [string]::IsNullOrWhiteSpace($Backend)) {
@@ -35,7 +39,11 @@ $selectedBackend = if (-not [string]::IsNullOrWhiteSpace($Backend)) {
 } else {
     "v3"
 }
-$chosenScript = if ($selectedBackend -in @("v5_sref", "v5_sref_stable", "v5-sref")) {
+$selectedBackend = $selectedBackend -replace "-", "_"
+$pddBackends = @("v5_pdd4_gpu", "v5_pdd4_cpu", "v5_pdd2_gpu", "v5_pdd2_cpu")
+$chosenScript = if ($selectedBackend -in $pddBackends) {
+    $pddStartScript
+} elseif ($selectedBackend -in @("v5_sref", "v5_sref_stable")) {
     $v5StartScript
 } else {
     $backendStartScript
@@ -48,11 +56,21 @@ $backendStartPath = if ([IO.Path]::IsPathRooted($chosenScript)) {
 if (-not (Test-Path -LiteralPath $backendStartPath)) {
     throw "TTS backend start script not found: $backendStartPath"
 }
-& $backendStartPath
+if ($selectedBackend -in $pddBackends) {
+    & $backendStartPath -Mode $selectedBackend
+} else {
+    & $backendStartPath
+}
 $apiPort=8765
 $apiSettings=Join-Path $root 'config\api.json'
 if(Test-Path $apiSettings){$apiPort=[int](Get-Content $apiSettings -Raw -Encoding UTF8 | ConvertFrom-Json).port}
-$healthEngine = if ($selectedBackend -in @("v5_sref", "v5_sref_stable", "v5-sref")) { "v5_sref" } else { "standard" }
+$healthEngine = if ($selectedBackend -in $pddBackends) {
+    $selectedBackend
+} elseif ($selectedBackend -in @("v5_sref", "v5_sref_stable")) {
+    "v5_sref"
+} else {
+    "standard"
+}
 $health = "http://127.0.0.1:$apiPort/health?engine=$healthEngine"
 $existingConnection=Get-NetTCPConnection -LocalPort $apiPort -ErrorAction SilentlyContinue | Where-Object {$_.OwningProcess -gt 0} | Select-Object -First 1
 if($existingConnection){

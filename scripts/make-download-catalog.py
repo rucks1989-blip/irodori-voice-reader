@@ -44,7 +44,7 @@ def main():
                 if info.is_dir():
                     continue
                 name = info.filename
-                if not is_source and not (Path(name).name.lower() == "audiocpp_server.exe" or name.lower().endswith(".dll")):
+                if not is_source and not (Path(name).name.lower() in {"audiocpp_server.exe", "speech.exe"} or name.lower().endswith(".dll")):
                     continue
                 with archive.open(info) as stream:
                     file_hash = hashlib.file_digest(stream, "sha256").hexdigest()

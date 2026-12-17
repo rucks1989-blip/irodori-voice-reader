@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([string]$InstallRoot='',[switch]$CheckOnly,[ValidateSet('auto','cpu','cuda')][string]$Backend='auto',[switch]$NewEnvironment,[ValidateSet('prompt','chrome','firefox','both')][string]$Browsers='prompt',[switch]$Unattended,[string]$ModelPath='',[string]$ReferenceWav='',[switch]$NoOpenGuide,[string]$BackendDirectory='', [ValidateSet('prompt','skip','prebuilt','build')][string]$StableMode='prompt',[string]$StableBackendDirectory='', [string]$SessionDirectory='', [switch]$Repair)
+param([string]$InstallRoot='',[switch]$CheckOnly,[ValidateSet('auto','cpu','cuda')][string]$Backend='auto',[switch]$NewEnvironment,[ValidateSet('prompt','chrome','firefox','both')][string]$Browsers='prompt',[switch]$Unattended,[string]$ModelPath='',[string]$ReferenceWav='',[switch]$NoOpenGuide,[string]$BackendDirectory='', [ValidateSet('prompt','skip','prebuilt','build')][string]$StableMode='prompt',[string]$StableBackendDirectory='', [ValidateSet('prompt','skip','pdd4','pdd2','both')][string]$PddMode='prompt',[string]$Pdd4ModelPath='',[string]$Pdd2ModelPath='', [string]$SessionDirectory='', [switch]$Repair)
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'install-files.ps1')
 . (Join-Path $PSScriptRoot 'browser-setup.ps1')
@@ -14,8 +14,8 @@ if($SessionDirectory){$SessionRoot=Assert-LocalDirectory $SessionDirectory}
 $StateRoot=$SessionRoot
 $statePath=Join-Path $StateRoot 'state.json'
 $ApiPort=8765;$BackendPort=8091
-$step='開始前';$ownedPids=@();$lock=$null;$stableInstalled=$false;$stableNoticeShown=$false
-$FirefoxXpiSigned=$false;$FirefoxXpiPath=''
+$step='開始前';$ownedPids=@();$lock=$null;$stableInstalled=$false;$stableNoticeShown=$false;$pdd4Installed=$false;$pdd2Installed=$false
+$FirefoxXpiSigned=$false;$FirefoxXpiPath='';$FirefoxXpiUrl='https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v1.2.33/IrodoriVoiceReader-Firefox-1.2.33-signed.xpi';$FirefoxReleaseUrl='https://github.com/rucks1989-blip/irodori-voice-reader/releases/latest'
 $gpu=[pscustomobject]@{name='未取得';arch='';driver=''}
 $destinationConfirmed=$false
 function Get-InstallBaseDefault {
@@ -75,16 +75,20 @@ function Show-StableAbsentNotice([switch]$Dialog){
     $message='声質安定版はインストールされていません。通常版のみ利用できます。'
     if(-not $stableNoticeShown){Write-Host $message -ForegroundColor Yellow;$script:stableNoticeShown=$true}
     if($Dialog -and -not $Unattended){
-        [void](Show-SetupDialog 'notice' ($message+"`r`n`r`nインストール先の「声質安定版追加する.bat」をダブルクリックすると後から追加できます。`r`n既存のVoice設定は保持します。`r`n保存先: $InstallRoot"))
+        [void](Show-SetupDialog 'info' ($message+"`r`n`r`nインストール先の「声質安定版追加する.bat」をダブルクリックすると後から追加できます。`r`n既存のVoice設定は保持します。`r`n保存先: $InstallRoot"))
     }
 }
 function Set-FirefoxPackage {
     $signedSpec=@($manifest.assets | Where-Object {(Get-DownloadProperty $_ 'role') -eq 'signed-install'}) | Select-Object -First 1
-    if(-not $signedSpec){throw '配布情報に署名済みFirefox XPIがありません。署名済みXPIを含む配布ZIPを使用してください。'}
-    $script:FirefoxXpiPath=Join-Path $InstallRoot $signedSpec.name
-    if(-not (Test-DownloadFile $FirefoxXpiPath $signedSpec.sha256 $signedSpec.bytes)){
-        $signedXpi=Get-Asset $signedSpec
-        Import-VerifiedFile $signedXpi $FirefoxXpiPath $signedSpec.sha256 $signedSpec.bytes
+    $specUrl=if($signedSpec){Get-DownloadProperty $signedSpec 'url'}else{''}
+    $script:FirefoxXpiUrl=if($specUrl){$specUrl}else{'https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v1.2.33/IrodoriVoiceReader-Firefox-1.2.33-signed.xpi'}
+    $script:FirefoxReleaseUrl='https://github.com/rucks1989-blip/irodori-voice-reader/releases/latest'
+    $script:FirefoxXpiPath=''
+    if($signedSpec){
+        $localCandidate=Join-Path $InstallRoot $signedSpec.name
+        if(Test-DownloadFile $localCandidate $signedSpec.sha256 ([long](Get-DownloadProperty $signedSpec 'bytes' '0'))){
+            $script:FirefoxXpiPath=$localCandidate
+        }
     }
     $script:FirefoxXpiSigned=$true
 }
@@ -99,7 +103,164 @@ function Set-Step([string]$Name){
     Save-Json $statePath @{version=$manifest.version;step=$Name;error='';completed=$false}
 }
 function Find-BackendAsset([string]$Kind,[string]$Arch){
-    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (-not $_.PSObject.Properties['role'] -or $_.role -ne 'stable') -and $_.backend -eq $Kind -and ($Kind -eq 'cpu' -or $_.arch -eq '*' -or $_.arch -eq $Arch)}) | Select-Object -First 1
+    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (-not $_.PSObject.Properties['role'] -or $_.role -notin @('stable','pdd')) -and $_.backend -eq $Kind -and ($Kind -eq 'cpu' -or $_.arch -eq '*' -or $_.arch -eq $Arch)}) | Select-Object -First 1
+}
+function Find-PddBackendAsset {
+    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (Get-DownloadProperty $_ 'role') -eq 'pdd'}) | Select-Object -First 1
+}
+function Find-FreePortBlock([int]$Start,[int]$Count=4){
+    for($candidate=$Start;$candidate -lt ($Start+500);$candidate++){
+        $listeners=@()
+        $allOk=$true
+        try{
+            for($offset=0;$offset -lt $Count;$offset++){
+                $listener=New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback,($candidate+$offset))
+                $listener.Start()
+                $listeners+=,$listener
+            }
+        }catch{$allOk=$false}
+        finally{foreach($l in $listeners){try{$l.Stop()}catch{}}}
+        if($allOk){return $candidate}
+    }
+    return $Start
+}
+function Set-DefaultProperty($Obj,[string]$Name,$Value){
+    if($Obj -is [hashtable]){
+        if(-not $Obj.ContainsKey($Name) -or $null -eq $Obj[$Name] -or ($Obj[$Name] -is [string] -and [string]::IsNullOrWhiteSpace($Obj[$Name]))){$Obj[$Name]=$Value}
+        return
+    }
+    if(-not $Obj.PSObject.Properties[$Name] -or $null -eq $Obj.$Name -or ($Obj.$Name -is [string] -and [string]::IsNullOrWhiteSpace([string]$Obj.$Name))){
+        $Obj | Add-Member -NotePropertyName $Name -NotePropertyValue $Value -Force
+    }
+}
+function Write-PddConfiguration([string]$ApiDir,[int]$PddBasePort=18093,[bool]$Pdd4Installed=$false,[bool]$Pdd2Installed=$false){
+    $rtPath=Join-Path $ApiDir 'config\runtime.json'
+    $runtimeObj=if(Test-Path -LiteralPath $rtPath){Get-Content $rtPath -Raw -Encoding UTF8 | ConvertFrom-Json}else{[pscustomobject]@{}}
+    $p4g=if($runtimeObj.PSObject.Properties['v5_pdd4_gpu_port'] -and $null -ne $runtimeObj.v5_pdd4_gpu_port){[int]$runtimeObj.v5_pdd4_gpu_port}else{$PddBasePort}
+    $p4c=if($runtimeObj.PSObject.Properties['v5_pdd4_cpu_port'] -and $null -ne $runtimeObj.v5_pdd4_cpu_port){[int]$runtimeObj.v5_pdd4_cpu_port}else{$PddBasePort+1}
+    $p2g=if($runtimeObj.PSObject.Properties['v5_pdd2_gpu_port'] -and $null -ne $runtimeObj.v5_pdd2_gpu_port){[int]$runtimeObj.v5_pdd2_gpu_port}else{$PddBasePort+2}
+    $p2c=if($runtimeObj.PSObject.Properties['v5_pdd2_cpu_port'] -and $null -ne $runtimeObj.v5_pdd2_cpu_port){[int]$runtimeObj.v5_pdd2_cpu_port}else{$PddBasePort+3}
+    Set-DefaultProperty $runtimeObj 'v5_pdd_start_script' 'start_speech_v5_pdd.ps1'
+    Set-DefaultProperty $runtimeObj 'v5_pdd_stop_script' 'stop_speech_v5_pdd.ps1'
+    Set-DefaultProperty $runtimeObj 'v5_pdd_executable' 'speech-cpp-v0.19.0\bin\speech.exe'
+    Set-DefaultProperty $runtimeObj 'v5_pdd4_model' 'models\gguf\Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf'
+    Set-DefaultProperty $runtimeObj 'v5_pdd2_model' 'models\gguf\Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf'
+    Set-DefaultProperty $runtimeObj 'v5_pdd_host' '127.0.0.1'
+    Set-DefaultProperty $runtimeObj 'v5_pdd4_gpu_port' $p4g
+    Set-DefaultProperty $runtimeObj 'v5_pdd4_cpu_port' $p4c
+    Set-DefaultProperty $runtimeObj 'v5_pdd2_gpu_port' $p2g
+    Set-DefaultProperty $runtimeObj 'v5_pdd2_cpu_port' $p2c
+    Set-DefaultProperty $runtimeObj 'v5_pdd_codec_decoder' 'auto'
+    Save-Json $rtPath $runtimeObj
+    $pddCfgPath=Join-Path $ApiDir 'config\config.v5_pdd.json'
+    if(-not(Test-Path -LiteralPath $pddCfgPath)){
+        $pddExamplePath=Join-Path $ApiDir 'config\config.v5_pdd.example.json'
+        $pddCfg=if(Test-Path -LiteralPath $pddExamplePath){Get-Content $pddExamplePath -Raw -Encoding UTF8 | ConvertFrom-Json}else{[pscustomobject]@{}}
+        $pddCfg | Add-Member -NotePropertyName 'irodori_v5_pdd4_gpu_api_url' -NotePropertyValue ("http://127.0.0.1:$p4g/v1/audio/speech") -Force
+        $pddCfg | Add-Member -NotePropertyName 'irodori_v5_pdd4_cpu_api_url' -NotePropertyValue ("http://127.0.0.1:$p4c/v1/audio/speech") -Force
+        $pddCfg | Add-Member -NotePropertyName 'irodori_v5_pdd2_gpu_api_url' -NotePropertyValue ("http://127.0.0.1:$p2g/v1/audio/speech") -Force
+        $pddCfg | Add-Member -NotePropertyName 'irodori_v5_pdd2_cpu_api_url' -NotePropertyValue ("http://127.0.0.1:$p2c/v1/audio/speech") -Force
+        Set-DefaultProperty $pddCfg 'irodori_v5_pdd4_model' 'Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf'
+        Set-DefaultProperty $pddCfg 'irodori_v5_pdd2_model' 'Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf'
+        Set-DefaultProperty $pddCfg 'irodori_v5_pdd_duration_scale' 1.05
+        Set-DefaultProperty $pddCfg 'irodori_v5_pdd_codec_decoder' 'auto'
+        Set-DefaultProperty $pddCfg 'chunk_profile_name' '標準250文字'
+        Save-Json $pddCfgPath $pddCfg
+    }
+    return @{pdd4GpuPort=$p4g;pdd4CpuPort=$p4c;pdd2GpuPort=$p2g;pdd2CpuPort=$p2c;v5_pdd4=$Pdd4Installed;v5_pdd2=$Pdd2Installed}
+}
+function Install-PddRuntime {
+    $pddModelsSpec=if($manifest.PSObject.Properties['pddModels']){$manifest.pddModels}else{$null}
+    $pddAsset=Find-PddBackendAsset
+    if(-not $pddAsset -or -not $pddModelsSpec){return}
+    $pddBinDir=Join-Path $api 'speech-cpp-v0.19.0\bin'
+    $pddModelsDir=Join-Path $api 'models\gguf'
+    $pdd4Spec=$pddModelsSpec.pdd4
+    $pdd2Spec=$pddModelsSpec.pdd2
+    $pdd4File=Join-Path $pddModelsDir $pdd4Spec.name
+    $pdd2File=Join-Path $pddModelsDir $pdd2Spec.name
+    $existingExe=Test-Path -LiteralPath (Join-Path $pddBinDir 'speech.exe') -PathType Leaf
+    $existingPdd4=$existingExe -and (Test-Path -LiteralPath $pdd4File -PathType Leaf)
+    $existingPdd2=$existingExe -and (Test-Path -LiteralPath $pdd2File -PathType Leaf)
+    if($resume -and $PddMode -eq 'prompt' -and ($existingPdd4 -or $existingPdd2)){
+        $script:pdd4Installed=$existingPdd4
+        $script:pdd2Installed=$existingPdd2
+        Write-Host '導入済みの v5-pdd4 / v5-pdd2 を保持・再利用します。再取得しません。'
+        return
+    }
+    $chosen=$PddMode
+    if($chosen -eq 'prompt'){
+        if($Unattended){$chosen='skip'}
+        else{
+            $rec=Get-RecommendedPddMode $gpu
+            $hasVulkan=if($gpu.PSObject.Properties['vulkan']){[bool]$gpu.vulkan}else{$false}
+            $recLabel=if($gpu.arch -or $hasVulkan){'検出されたGPU（Vulkan対応）で高速動作するため「両方」または「v5-pdd4 / v5-pdd2」がおすすめです。'}else{'CPU環境のため、2ステップで高速な「v5-pdd2」がおすすめです。'}
+            $promptMsg="高速な v5 蒸留モデル（v5-pdd4 / v5-pdd2・Voice Caption対応）も追加導入しますか？`r`n`r`n・公式 speech.cpp v0.19.0: 約 21 MB`r`n・モデル1本あたり: 約 1.76 GB（2本とも導入時: 約 3.54 GB）`r`n・$recLabel`r`n`r`n「いいえ」でも通常版（v3）のみでそのまま利用できます。"
+            if(Confirm-Install $promptMsg){
+                $chosen=Show-SetupDialog 'pdd' ("導入する v5 蒸留モデルを選んでください。`r`n$recLabel") '' $rec
+                if($chosen -eq 'cancel'){$chosen='skip'}
+            }else{$chosen='skip'}
+        }
+    }
+    if($chosen -eq 'skip'){
+        $script:pdd4Installed=$existingPdd4
+        $script:pdd2Installed=$existingPdd2
+        return
+    }
+    $want4=$chosen -in @('pdd4','both')
+    $want2=$chosen -in @('pdd2','both')
+    while($want4 -or $want2){
+        $needBytes=[long]100MB
+        if($want4 -and -not $existingPdd4){$needBytes+=[long]$pdd4Spec.bytes}
+        if($want2 -and -not $existingPdd2){$needBytes+=[long]$pdd2Spec.bytes}
+        $freeBytes=Get-FreeSpace $InstallRoot
+        if($freeBytes -ge ($needBytes + 300MB)){break}
+        if($Unattended){throw "v5蒸留モデルの導入に必要な空き容量（約$([Math]::Round(($needBytes+300MB)/1GB,2)) GB）が不足しています。"}
+        if($want4 -and $want2){
+            [void](Show-SetupDialog 'notice' ("空き容量が不足しているため、両方（約3.54GB）ではなく1モデルのみ導入またはスキップを確認します。`r`n現在の空き容量: $([Math]::Round($freeBytes/1GB,2)) GB"))
+            $fallbackMode=Get-RecommendedPddMode $gpu
+            $chosen=Show-SetupDialog 'pdd' '空き容量に合わせて1モデル（約1.78GB）またはスキップを選んでください。' '' $(if($fallbackMode -eq 'both'){'pdd2'}else{$fallbackMode})
+            if($chosen -eq 'cancel' -or $chosen -eq 'skip'){$want4=$false;$want2=$false;break}
+            $want4=$chosen -in @('pdd4','both')
+            $want2=$chosen -in @('pdd2','both')
+            if($want4 -and $want2){$want4=$false;$want2=$false;break}
+        }else{
+            [void](Show-SetupDialog 'notice' ("v5蒸留モデル用の空き容量が不足しているため、今回のv5導入はスキップして通常版（v3）のみで完了します。`r`n現在の空き容量: $([Math]::Round($freeBytes/1GB,2)) GB"))
+            $want4=$false;$want2=$false;break
+        }
+    }
+    if(-not $want4 -and -not $want2){
+        $script:pdd4Installed=$existingPdd4
+        $script:pdd2Installed=$existingPdd2
+        return
+    }
+    Set-Step '4.5/7 v5-pdd4 / v5-pdd2（speech.cpp v0.19.0）を取得'
+    if(-not $existingExe){
+        $pddArchive=Get-Asset $pddAsset
+        New-Item -ItemType Directory -Force -Path $pddBinDir | Out-Null
+        Expand-Download $pddArchive $pddAsset $pddBinDir $venv
+    }else{Write-Host '導入済みの speech.cpp v0.19.0 を再利用します。'}
+    New-Item -ItemType Directory -Force -Path $pddModelsDir | Out-Null
+    if($want4){
+        $sel4=''
+        if($Pdd4ModelPath){$sel4=[IO.Path]::GetFullPath($Pdd4ModelPath)}
+        elseif(-not(Test-Path -LiteralPath $pdd4File) -and -not $Unattended){
+            $sel4=Show-SetupDialog 'file' '既存の Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf を再利用できます。なければ「指定せず進む」で自動取得します。' 'Irodori PDD4 model|Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf'
+            if($sel4 -eq 'cancel'){$sel4=''}
+        }
+        [void](Get-RequiredDownload $pdd4Spec $pdd4File -NonInteractive:$Unattended -Python $venv -Selected $sel4)
+        $script:pdd4Installed=$true
+    }else{$script:pdd4Installed=$existingPdd4}
+    if($want2){
+        $sel2=''
+        if($Pdd2ModelPath){$sel2=[IO.Path]::GetFullPath($Pdd2ModelPath)}
+        elseif(-not(Test-Path -LiteralPath $pdd2File) -and -not $Unattended){
+            $sel2=Show-SetupDialog 'file' '既存の Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf を再利用できます。なければ「指定せず進む」で自動取得します。' 'Irodori PDD2 model|Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf'
+            if($sel2 -eq 'cancel'){$sel2=''}
+        }
+        [void](Get-RequiredDownload $pdd2Spec $pdd2File -NonInteractive:$Unattended -Python $venv -Selected $sel2)
+        $script:pdd2Installed=$true
+    }else{$script:pdd2Installed=$existingPdd2}
 }
 function Get-Asset($Asset){
     $local=Join-Path $SourceRoot ('assets\'+$Asset.name)
@@ -119,39 +280,56 @@ function Write-Guide([bool]$VoiceReady,[switch]$Reused){
     $folder=Join-Path $InstallRoot 'docs'
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
     $chrome=[Security.SecurityElement]::Escape((Join-Path $InstallRoot 'chrome-extension'))
-    $voice=if($VoiceReady){'音声生成テスト：導入済みモードのWAV生成成功'}else{'音声生成テスト：未実施。使う声の登録が必要です。準備完了とは別の確認項目です。'}
+    $hasPdd4=[bool](Get-Variable -Name pdd4Installed -ValueOnly -ErrorAction SilentlyContinue)
+    $hasPdd2=[bool](Get-Variable -Name pdd2Installed -ValueOnly -ErrorAction SilentlyContinue)
+    $voice=if($VoiceReady){'音声生成テスト：導入済みモードのWAV生成成功'}else{'音声生成テスト：未実施。使う声の登録が必要です（Voice Captionなら参照WAV不要でも利用できます）。'}
     if($Reused){$voice='音声生成テスト：前回の導入記録を使用しています。今回のブラウザー追加では再実行していません。API・Voiceの接続は下の手順で確認してください。'}
-    $stableGuide=if($stableInstalled){'<p>声質安定版もインストールされています。</p>'}else{'<p><strong>声質安定版はインストールされていません。</strong>通常版のみ利用できます。インストール先の「声質安定版追加する.bat」をダブルクリックすると後から追加できます。先にIrodori Voice Readerのエンジンを停止してください。既存のVoice設定は保持します。</p>'}
+    $stableGuide=if($stableInstalled){'<p>声質安定版もインストールされています。</p>'}else{'<p><strong>声質安定版はインストールされていません。</strong>通常版のみ利用できます（任意で追加したい場合のみインストール先の「声質安定版追加する.bat」を使用してください）。既存のVoice設定は保持します。</p>'}
+    $engineSummary='<section><h2>導入済みエンジン</h2><ul><li><strong>Irodori v3（標準）</strong>：導入済み</li><li><strong>Irodori v5-pdd4（4ステップ高品質・Voice Caption対応）</strong>：'+$(if($hasPdd4){'導入済み'}else{'未導入（今回スキップ）'})+'</li><li><strong>Irodori v5-pdd2（2ステップ超高速・CPU実用・Voice Caption対応）</strong>：'+$(if($hasPdd2){'導入済み'}else{'未導入（今回スキップ）'})+'</li></ul></section>'
+    $pddGuide=@'
+<section><h2>Irodori v5-pdd4 / v5-pdd2 の使い方</h2><ul>
+<li><strong>2段階エンジン選択</strong>：サイドバー／詳細設定で「Irodori v3 / v5-pdd4 / v5-pdd2」を選び、v5-pdd系では実行デバイス（GPU / CPU）を切り替えられます（VRAM節約のため他エンジンは自動終了します）。</li>
+<li><strong>Voice Caption（声質テキスト指定）</strong>：詳細設定のVoice管理で種別に「Voice Caption」を選ぶと、参照WAVなしで声質・話し方を登録でき、入力欄下の「▶ 試聴」ボタンで事前試聴できます。</li>
+<li><strong>コーデックデコーダ設定</strong>：詳細設定の「コーデックデコーダ」は既定 <code>auto</code>（GPU: <code>w768-48k</code> / CPU: <code>w384-48k</code>）です。好みに応じて <code>original</code> などへ再起動なしで変更できます。</li>
+</ul></section>
+'@
+    $xpiUrlVar=Get-Variable -Name FirefoxXpiUrl -ValueOnly -ErrorAction SilentlyContinue
+    $relUrlVar=Get-Variable -Name FirefoxReleaseUrl -ValueOnly -ErrorAction SilentlyContinue
+    $xpiUrl=if($xpiUrlVar){[string]$xpiUrlVar}else{'https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v1.2.33/IrodoriVoiceReader-Firefox-1.2.33-signed.xpi'}
+    $relUrl=if($relUrlVar){[string]$relUrlVar}else{'https://github.com/rucks1989-blip/irodori-voice-reader/releases/latest'}
     $firefoxGuide=''
     if($Browsers -in @('firefox','both')){
-        $xpi=[Security.SecurityElement]::Escape($FirefoxXpiPath)
+        $xpiUrlEsc=[Security.SecurityElement]::Escape($xpiUrl)
+        $relUrlEsc=[Security.SecurityElement]::Escape($relUrl)
         if($FirefoxXpiSigned){
-            $firefoxGuide='<section><h2>Firefox：Mozilla署名済みXPI</h2><ol><li>Firefoxで <code>about:addons</code> を開きます。</li><li>歯車ボタン →「ファイルからアドオンをインストール」を選びます。</li><li>下の署名済みXPIを選び、Firefoxの確認画面で追加／更新を許可してください。</li></ol><input readonly value="'+$xpi+'"><p>拡張IDは従来と同じです。同じFirefoxプロファイルへの更新では既存設定を保持します。XPIを展開・編集しないでください。接続先はFirefox専用Native Hostから取得します。</p></section>'
+            $firefoxGuide='<section><h2>Firefox：Mozilla署名済みXPI（GitHub Release直リンク）</h2><p><a href="'+$xpiUrlEsc+'" target="_blank" rel="noopener">IrodoriVoiceReader-Firefox-1.2.33-signed.xpi をインストール／ダウンロード</a> ／ <a href="'+$relUrlEsc+'" target="_blank" rel="noopener">GitHub Releases 最新版ページ</a></p><ol><li><strong>Firefoxでこのページを開いている場合</strong>：上の直リンクをクリックするだけで、そのままインストール／更新確認画面が開きます。</li><li><strong>別ブラウザー（Chrome / Edge等）で開いている場合</strong>：上の直リンクから <code>.xpi</code> をダウンロードし、Firefoxのウィンドウへドラッグ＆ドロップするか、Firefoxで <code>about:addons</code> → 歯車ボタン →「ファイルからアドオンをインストール」から読み込んでください。</li></ol><input id="xpiUrl" readonly value="'+$xpiUrlEsc+'"><button onclick="const e=document.getElementById(''xpiUrl'');e.select();try{document.execCommand(''copy'')}catch(x){}">XPIのURLをコピー</button><p>拡張IDは従来と同じです。同じFirefoxプロファイルへの更新では既存設定を保持します。XPIを展開・編集しないでください。接続先はFirefox専用Native Hostから取得します。</p></section>'
         }else{
-            $firefoxGuide='<section><h2>Firefox：未署名</h2><p>firefox-isolated-unsigned.xpi は開発用の未署名ファイルです。通常版Firefoxへの恒久導入成功とは扱いません。署名済みXPIを含む配布物を入手して setup.bat -Repair で再開してください。署名検証を無効にする必要はありません。</p></section>'
+            $firefoxGuide='<section><h2>Firefox：未署名</h2><p>firefox-isolated-unsigned.xpi は開発用の未署名ファイルです。署名済みXPIを <a href="'+$xpiUrlEsc+'" target="_blank" rel="noopener">GitHub Release</a> から取得してください。署名検証を無効にする必要はありません。</p></section>'
         }
     }
     $chromeGuide=if($Browsers -in @('chrome','both')){@"
 <section><h2>Chrome</h2><ol><li>アドレス欄に <code>chrome://extensions/</code> と入力して開きます。</li><li>右上の「デベロッパー モード」をONにします。</li><li>「パッケージ化されていない拡張機能を読み込む」を押します。</li><li>下の場所をコピーし、フォルダー選択画面でこのフォルダーを選びます。</li></ol>
-<input id="path" readonly value="$chrome"><button onclick="const e=document.getElementById('path');e.select();try{document.execCommand('copy')}catch(x){}">選ぶフォルダーをコピー</button><p>このフォルダーは削除・移動しないでください。ダウンロードした導入用フォルダーとは別の場所です。</p></section>
+<input id="path" readonly value="$chrome"><button onclick="const e=document.getElementById('path');e.select();try{document.execCommand(''copy'')}catch(x){}">選ぶフォルダーをコピー</button><p>このフォルダーは削除・移動しないでください。ダウンロードした導入用フォルダーとは別の場所です。</p></section>
 "@
     }else{''}
     $html=@"
 <!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Irodori Voice Reader 導入の最後の手順</title>
-<style>body{font:17px/1.8 system-ui;background:#f4f3fa;color:#252036;max-width:900px;margin:30px auto;padding:20px}section{background:white;padding:24px;border-radius:12px;margin:20px 0}button,a{padding:8px}input{width:95%;padding:10px}strong{color:#6032a5}</style>
+<style>body{font:17px/1.8 system-ui;background:#f4f3fa;color:#252036;max-width:900px;margin:30px auto;padding:20px}section{background:white;padding:24px;border-radius:12px;margin:20px 0}button,a{padding:8px}input{width:80%;padding:10px;margin-right:8px}strong{color:#6032a5}code{background:#efedf7;padding:2px 6px;border-radius:4px}</style>
 <h1>あと少し：拡張機能を自分で追加します</h1><p>ローカル環境の準備は終了しました。<strong>拡張機能の追加はまだです。</strong></p><p>$voice</p>
+$engineSummary
 $stableGuide
 $chromeGuide
 
 $firefoxGuide
-<section><h2>最後の確認</h2><ol><li>Irodori Voice Readerのサイドバーを開きます。</li><li>APIが接続済みになり、使うVoiceが選べることを確認します。</li><li>使いたいサイト（ChatGPT / Museなど）と「音声を自動再生」をONにします。</li><li>対象サイトを再読み込みし、新しい短い質問を送ります。</li></ol><p>API Only版と同じサイトを両方ONにすると、二重に読み上げる場合があります。</p><p>Voiceをまだ登録していない場合は、拡張のVoice管理で利用権限のあるWAVを追加してください。</p></section>
+$pddGuide
+<section><h2>最後の確認</h2><ol><li>Irodori Voice Readerのサイドバーを開きます。</li><li>APIが接続済みになり、使うエンジン・Voiceが選べることを確認します。</li><li>使いたいサイト（ChatGPT / Gemini / Muse）と「音声を自動再生」をONにします。</li><li>対象サイトを再読み込みし、新しい短い質問を送ります。</li></ol><p>API Only版と同じサイトを両方ONにすると、二重に読み上げる場合があります。</p><p>参照WAVを使う場合は拡張のVoice管理で利用権限のあるWAVを追加してください（v5-pdd系ならVoice Captionだけでも利用できます）。</p></section>
 <section><h2>うまくいかない場合</h2><p>まずREADMEの「困ったとき」を確認し、setup.batを再実行してください。解決しない場合だけ、配布フォルダーの <code>AI-support.bat</code> で相談文を作成できます。自動送信はしません。</p></section></html>
 "@
     [IO.File]::WriteAllText((Join-Path $folder 'finish.html'),$html,$Utf8)
     $guidePath=Join-Path $folder 'finish.html'
     Write-Host ('導入手順: '+$guidePath)
     if($Browsers -in @('chrome','both')){Write-Host ('Chromeで選ぶフォルダー: '+(Join-Path $InstallRoot 'chrome-extension'))}
-    if($Browsers -in @('firefox','both')){Write-Host ('Firefox: about:addons → 歯車 → ファイルからアドオンをインストール → '+$FirefoxXpiPath)}
+    if($Browsers -in @('firefox','both')){Write-Host ('Firefox 署名済みXPI直リンク: '+$xpiUrl)}
     if(-not $stableInstalled){Write-Host ('「声質安定版追加する.bat」をダブルクリックすると後から追加できます。保存先: '+$InstallRoot)}
     if(-not $NoOpenGuide -and -not $Unattended){Start-Process $guidePath}
 }
@@ -160,6 +338,8 @@ try{
     $gpu=Get-Gpu
     Write-Host "Irodori Voice Reader セットアップ $($manifest.version)`nGPU: $($gpu.name)"
     if($CheckOnly){
+        $vulkanReady = if($gpu.PSObject.Properties['vulkan']){[bool]$gpu.vulkan}else{$false}
+        Write-Host "Vulkan (v5-pdd4/pdd2 GPU): $vulkanReady"
         Write-Host "Python 3.12 x64: $([bool](Get-Python))"
         foreach($port in @(8765,8091)){Write-Host "ポート$port 使用中: $([bool](Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue))"}
         Write-Host '診断のみ完了。ダウンロード・インストール・登録・サーバー起動は行っていません。';exit 0
@@ -252,12 +432,16 @@ try{
             [void](Get-PackageFiles $SourceRoot)
             Assert-BrowserEnvironmentPorts $InstallRoot $ApiPort $BackendPort
             $stableInstalled=[bool]$completed.voiceStable
+            if($completed.PSObject.Properties['pdd4Installed']){$pdd4Installed=[bool]$completed.pdd4Installed}
+            if($completed.PSObject.Properties['pdd2Installed']){$pdd2Installed=[bool]$completed.pdd2Installed}
             if($Browsers -in @('firefox','both')){
                 # Older completion markers lack firefoxXpiName, even though the
                 # signed file exists. Resolve the pinned filename, not that field.
                 Set-FirefoxPackage
-                $signedSpec=@($manifest.assets | Where-Object {(Get-DownloadProperty $_ 'role') -eq 'signed-install'}) | Select-Object -First 1
-                Run (Join-Path $InstallRoot 'irodori-api\.venv\Scripts\python.exe') @((Join-Path $PSScriptRoot 'verify-firefox-xpi.py'),$FirefoxXpiPath,'--sha256',$signedSpec.sha256,'--bytes',[string]$signedSpec.bytes,'--version',$signedSpec.version)
+                if($FirefoxXpiPath -and (Test-Path -LiteralPath $FirefoxXpiPath -PathType Leaf)){
+                    $signedSpec=@($manifest.assets | Where-Object {(Get-DownloadProperty $_ 'role') -eq 'signed-install'}) | Select-Object -First 1
+                    Run (Join-Path $InstallRoot 'irodori-api\.venv\Scripts\python.exe') @((Join-Path $PSScriptRoot 'verify-firefox-xpi.py'),$FirefoxXpiPath,'--sha256',$signedSpec.sha256,'--bytes',[string]$signedSpec.bytes,'--version',$signedSpec.version)
+                }
             }
             & (Join-Path $PSScriptRoot 'register-hosts.ps1') -InstallRoot $InstallRoot -Browsers $Browsers -ConfirmSwitch:(-not $Unattended)
             Copy-MaintenanceFiles $SourceRoot $InstallRoot -SkipAssets
@@ -279,7 +463,7 @@ try{
     $gpuMessage+="`r`n`r`n検出したGPU: $($gpu.name)`r`nGPU対応版の導入だけでは、実際のGPU動作確認が完了したとは限りません。明示的なCPU/GPU指定や、再開時の導入済み方式はその指定・設定を優先します。"
     Write-Host $gpuMessage -ForegroundColor Yellow
     if(-not $Unattended){
-        [void](Show-SetupDialog 'notice' $gpuMessage)
+        [void](Show-SetupDialog 'info' $gpuMessage)
         if(-not $gpu.arch -and (Confirm-Install '既存のAI相談文の確認画面を開きますか？ GPU名が不明な場合は、ご自身で確認して相談文へ記入してください。自動送信はしません。')){& (Join-Path $PSScriptRoot 'support.ps1') -StateRoot $StateRoot}
     }
     if(-not $Unattended){Start-SetupCancellation}else{
@@ -409,7 +593,7 @@ try{
         }
     }
     if($StableMode -eq 'prompt'){
-        $StableMode=if($Unattended){'skip'}else{Show-SetupDialog 'stable' '声質安定版を追加しますか？未導入でも通常版は利用できます。'}
+        $StableMode='skip'
     }
     if($StableMode -in @('prebuilt','build')){
         $stableCandidate=Join-Path $StateRoot 'stable-candidate'
@@ -428,7 +612,6 @@ try{
         Copy-BackendRuntime $backendDir $standardRuntime
         $backendDir=$stableCandidate
     }
-    Save-Json (Join-Path $api 'config\capabilities.json') @{standard=$true;voice_stable=$stableInstalled}
     $enabledModes=if($stableInstalled){@('standard','voice_stable')}else{@('standard')}
     $modelIds=if($stableInstalled){@('irodori-500m-v3-q8','irodori-500m-v3-q8-voice-stable-speaker')}else{@('irodori-500m-v3-q8')}
     foreach($name in @('config','config.voice_stable')){
@@ -445,6 +628,10 @@ try{
         $existingRuntime.audio_cpp_shared_cuda_bin=$backendDir
         Save-Json $runtimePath $existingRuntime
     }
+    Install-PddRuntime
+    $pddBasePort=Find-FreePortBlock ($BackendPort+2) 4
+    [void](Write-PddConfiguration $api $pddBasePort $pdd4Installed $pdd2Installed)
+    Save-Json (Join-Path $api 'config\capabilities.json') @{standard=$true;voice_stable=$stableInstalled;v5_pdd4=$pdd4Installed;v5_pdd2=$pdd2Installed}
     $models=@($modelIds) | ForEach-Object { @{id=$_;family='irodori_tts';path=$model;task='tts';mode='offline';session_options=@{'irodori_tts.mem_saver'='true';'irodori_tts.reference_cache_slots'='1'}} }
     $sharedConfig=Join-Path $api 'config\audio_cpp_server.shared.json'
     if(-not(Test-Path $sharedConfig)){
@@ -531,12 +718,45 @@ try{
         $retryNormal=$true
     }
     }while($retryNormal)
+    if(($pdd4Installed -or $pdd2Installed) -and -not $Unattended){
+        $hasGpuForPdd=[bool]($gpu.arch -or ($gpu.PSObject.Properties['vulkan'] -and $gpu.vulkan))
+        $testPddMode=if($pdd2Installed){if($hasGpuForPdd){'v5_pdd2_gpu'}else{'v5_pdd2_cpu'}}else{if($hasGpuForPdd){'v5_pdd4_gpu'}else{'v5_pdd4_cpu'}}
+        if(Confirm-Install "導入した $testPddMode の動作確認（Voice Caption試聴テスト）も実行しますか？"){
+            $pddTestProc=$null
+            try{
+                Assert-FreePorts @($ApiPort)
+                $pddTestProc=Start-Process $venv -ArgumentList @('"'+(Join-Path $api 'kurisu_voice_api.py')+'"') -WorkingDirectory $api -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $StateRoot 'api-pdd.stdout.log') -RedirectStandardError (Join-Path $StateRoot 'api-pdd.stderr.log')
+                [void](Add-SetupProcess $pddTestProc)
+                $ownedPids+=,$pddTestProc
+                $deadline=[DateTime]::UtcNow.AddSeconds(30);$ready=$false
+                while([DateTime]::UtcNow -lt $deadline){Assert-SetupActive;$pddTestProc.Refresh();if($pddTestProc.HasExited){throw 'APIが終了しました。'};try{$h=Invoke-RestMethod "http://127.0.0.1:$ApiPort/health" -TimeoutSec 2;if($h.status -eq 'ok'){$ready=$true;break}}catch{};Start-Sleep -Milliseconds 500}
+                if(-not $ready){throw 'API接続を確認できませんでした。'}
+                $origin='chrome-extension://'+(Get-Content (Join-Path $InstallRoot 'chrome-identity.json') -Raw | ConvertFrom-Json).extensionId
+                $payload=@{text='こんにちは。v5モデルの動作確認です。';voice_caption='落ち着いた女性ナレーター';engine=$testPddMode} | ConvertTo-Json -Compress
+                $pddWav=Join-Path $StateRoot "test-$testPddMode.wav"
+                Invoke-WebRequest -Uri "http://127.0.0.1:$ApiPort/v1/preview/caption" -Method Post -Headers @{Origin=$origin} -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($payload)) -OutFile $pddWav -TimeoutSec 180
+                $bytes=[IO.File]::ReadAllBytes($pddWav)
+                if($bytes.Length -le 44 -or [Text.Encoding]::ASCII.GetString($bytes,0,4) -ne 'RIFF'){throw '正常なWAVを取得できませんでした。'}
+                $voiceReady=$true
+                if(Confirm-Install "$testPddMode のテスト音声を生成できました。再生しますか？"){(New-Object Media.SoundPlayer($pddWav)).PlaySync()}
+            }catch{
+                Assert-SetupActive
+                Write-Host ("PDD動作確認をスキップしました（v3環境は正常です）: "+$_.Exception.Message) -ForegroundColor Yellow
+            }finally{
+                $pddStop=Join-Path $api 'stop_speech_v5_pdd.ps1'
+                if(Test-Path -LiteralPath $pddStop){try{& $pddStop}catch{}}
+                if($pddTestProc){try{$pddTestProc.Refresh();if(-not $pddTestProc.HasExited){$pddTestProc.Kill();$pddTestProc.WaitForExit(10000) | Out-Null}}catch{}}
+            }
+        }
+    }
     Set-Step '6/7 ブラウザー接続ヘルパーの登録'
     if($Browsers -in @('firefox','both')){
         Set-FirefoxPackage
-        $signedSpec=@($manifest.assets | Where-Object {(Get-DownloadProperty $_ 'role') -eq 'signed-install'}) | Select-Object -First 1
-        Run $venv @((Join-Path $PSScriptRoot 'verify-firefox-xpi.py'),$FirefoxXpiPath,'--sha256',$signedSpec.sha256,'--bytes',[string]$signedSpec.bytes,'--version',$signedSpec.version)
-        Write-Host ('署名済みXPIを検証・配置しました。Firefoxでの追加／更新許可はまだ必要です: '+$FirefoxXpiPath)
+        if($FirefoxXpiPath -and (Test-Path -LiteralPath $FirefoxXpiPath -PathType Leaf)){
+            $signedSpec=@($manifest.assets | Where-Object {(Get-DownloadProperty $_ 'role') -eq 'signed-install'}) | Select-Object -First 1
+            Run $venv @((Join-Path $PSScriptRoot 'verify-firefox-xpi.py'),$FirefoxXpiPath,'--sha256',$signedSpec.sha256,'--bytes',[string]$signedSpec.bytes,'--version',$signedSpec.version)
+        }
+        Write-Host ('Firefox署名済みXPI（GitHub Release直リンク）: '+$FirefoxXpiUrl)
     }
     if(-not(Confirm-Install "選択したブラウザー ($Browsers) の専用接続ヘルパーを現在のWindowsユーザーに登録しますか？`r`n接続先: $InstallRoot`r`n異なる既存登録がある場合は、登録先を表示して切り替えを別途確認します。確認なしでは上書きしません。")){throw 'ヘルパーは未登録です。setup.batから再開できます。'}
     & (Join-Path $PSScriptRoot 'register-hosts.ps1') -InstallRoot $InstallRoot -Browsers $Browsers -ConfirmSwitch:(-not $Unattended) -RefreshHostFiles:$Repair
@@ -544,8 +764,8 @@ try{
     $localSession=Join-Path $InstallRoot 'installer-session'
     Save-Json (Join-Path $localSession ($Browsers+'-session.json')) $session
     Save-Json (Join-Path $localSession 'installation.json') $session
-    Save-Json (Join-Path $InstallRoot '.ivr-install.json') @{version=$manifest.version;state='runtime-ready';voiceTest=$voiceReady;voiceStable=$stableInstalled;firefoxSigned=$FirefoxXpiSigned;firefoxXpiName=[IO.Path]::GetFileName($FirefoxXpiPath)}
-    Save-Json $statePath @{version=$manifest.version;step='ローカル環境の準備完了・拡張機能の手動追加待ち';error='';completed=$true;voiceTest=$voiceReady;voiceStable=$stableInstalled}
+    Save-Json (Join-Path $InstallRoot '.ivr-install.json') @{version=$manifest.version;state='runtime-ready';voiceTest=$voiceReady;voiceStable=$stableInstalled;pdd4Installed=$pdd4Installed;pdd2Installed=$pdd2Installed;firefoxSigned=$FirefoxXpiSigned;firefoxXpiName=$(if($FirefoxXpiPath){[IO.Path]::GetFileName($FirefoxXpiPath)}else{'IrodoriVoiceReader-Firefox-1.2.33-signed.xpi'})}
+    Save-Json $statePath @{version=$manifest.version;step='ローカル環境の準備完了・拡張機能の手動追加待ち';error='';completed=$true;voiceTest=$voiceReady;voiceStable=$stableInstalled;pdd4Installed=$pdd4Installed;pdd2Installed=$pdd2Installed}
     Show-StableAbsentNotice -Dialog
     Write-Guide $voiceReady
     Write-Host 'ローカル環境の準備が完了しました。ブラウザーで最後の追加手順を確認してください。' -ForegroundColor Green

@@ -219,6 +219,26 @@ class RecoveryTests(unittest.TestCase):
             self.assertIn(repository, text)
             self.assertNotIn(os.environ["USERNAME"], text.replace(repository, ""))
 
+    def test_speech_exe_expanded_folder_import_and_extra_exe_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            selected = root / "speech-0.19.0"
+            selected.mkdir(parents=True)
+            (selected / "speech.exe").write_bytes(b"pinned speech exe")
+            (selected / "ggml-vulkan.dll").write_bytes(b"pinned vulkan dll")
+            (selected / "untrusted.exe").write_bytes(b"must be ignored")
+            archive_sha = "e" * 64
+            spec = {"name": "speech-0.19.0-windows-x64-vulkan.zip", "sha256": archive_sha, "bytes": 456}
+            files = {p.name: {"bytes": p.stat().st_size, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                     for p in selected.iterdir() if p.name != "untrusted.exe"}
+            catalog = {"archives": {archive_sha: {"rootPrefix": "", "files": files}}}
+            imported = folder.import_selected(spec, catalog, selected, root / "cache" / "speech.zip")
+            installed = root / "speech-cpp-v0.19.0" / "bin"
+            folder.place(spec, catalog, imported, installed, "")
+            self.assertEqual((installed / "speech.exe").read_bytes(), b"pinned speech exe")
+            self.assertEqual((installed / "ggml-vulkan.dll").read_bytes(), b"pinned vulkan dll")
+            self.assertFalse((installed / "untrusted.exe").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

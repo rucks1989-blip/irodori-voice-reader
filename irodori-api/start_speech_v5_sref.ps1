@@ -29,7 +29,7 @@ $runtimeDir = Join-Path $root "logs\speech_v5_sref"
 $pidPath = Join-Path $runtimeDir "server.pid"
 New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
 
-# Exclusive VRAM guard: stop v3 audio.cpp server before starting v5-sref
+# Exclusive 3-binary VRAM guard: stop v3 audio.cpp and v5-pdd speech.exe before starting v5-sref
 $v3StopScript = Resolve-Configured $runtimeConfig.backend_stop_script "stop_audio_cpp_shared.ps1"
 $v3Port = if ($null -ne $runtimeConfig.audio_cpp_shared_port) { [int]$runtimeConfig.audio_cpp_shared_port } else { 18091 }
 $v3Exe = Resolve-Configured $runtimeConfig.audio_cpp_shared_executable "audio-cpp\bin\audiocpp_server.exe"
@@ -37,6 +37,10 @@ $v3Config = Resolve-Configured $runtimeConfig.audio_cpp_shared_config "config\au
 
 if (Test-Path -LiteralPath $v3StopScript) {
     & $v3StopScript
+}
+$pddStopScript = Resolve-Configured $runtimeConfig.v5_pdd_stop_script "stop_speech_v5_pdd.ps1"
+if (Test-Path -LiteralPath $pddStopScript) {
+    & $pddStopScript
 }
 $v3Deadline = [DateTime]::UtcNow.AddSeconds(12)
 while ([DateTime]::UtcNow -lt $v3Deadline) {

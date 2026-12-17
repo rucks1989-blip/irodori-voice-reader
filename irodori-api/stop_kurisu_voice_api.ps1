@@ -37,5 +37,10 @@ if ($stopBackendWithApi) {
     if (Test-Path -LiteralPath $v5StopPath) {
         & $v5StopPath
     }
+    $pddStopScript = if ($runtimeConfig -and $runtimeConfig.v5_pdd_stop_script) { [string]$runtimeConfig.v5_pdd_stop_script } else { "stop_speech_v5_pdd.ps1" }
+    $pddStopPath = if ([IO.Path]::IsPathRooted($pddStopScript)) { $pddStopScript } else { Join-Path $root $pddStopScript }
+    if (Test-Path -LiteralPath $pddStopPath) {
+        & $pddStopPath
+    }
 }
 

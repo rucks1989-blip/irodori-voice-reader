@@ -7,13 +7,21 @@
     standard: "v3 (通常)",
     voice_stable: "v3 (声質安定)",
     v5_sref: "v5-sref (通常)",
-    v5_sref_stable: "v5-sref (声質安定)"
+    v5_sref_stable: "v5-sref (声質安定)",
+    v5_pdd4_gpu: "v5-pdd4 (GPU)",
+    v5_pdd4_cpu: "v5-pdd4 (CPU)",
+    v5_pdd2_gpu: "v5-pdd2 (GPU)",
+    v5_pdd2_cpu: "v5-pdd2 (CPU)"
   });
   const ENDPOINTS = Object.freeze({
     get standard() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
     get voice_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
     get v5_sref() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
-    get v5_sref_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; }
+    get v5_sref_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_pdd4_gpu() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_pdd4_cpu() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_pdd2_gpu() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_pdd2_cpu() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; }
   });
 
   function label(engine) {

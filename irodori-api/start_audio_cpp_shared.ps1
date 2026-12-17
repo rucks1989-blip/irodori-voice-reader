@@ -34,10 +34,14 @@ $pidPath = Join-Path $runtimeDir "server.pid"
 
 New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
 
-# Exclusive VRAM guard: stop v5-sref speech.exe before starting/verifying v3 audio.cpp
+# Exclusive 3-binary VRAM guard: stop v5-sref and v5-pdd speech.exe before starting/verifying v3 audio.cpp
 $v5StopScript = Resolve-Configured $runtimeConfig.v5_sref_stop_script "stop_speech_v5_sref.ps1"
 if (Test-Path -LiteralPath $v5StopScript) {
     & $v5StopScript
+}
+$pddStopScript = Resolve-Configured $runtimeConfig.v5_pdd_stop_script "stop_speech_v5_pdd.ps1"
+if (Test-Path -LiteralPath $pddStopScript) {
+    & $pddStopScript
 }
 Start-Sleep -Milliseconds 500
 

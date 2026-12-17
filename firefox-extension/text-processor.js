@@ -5,7 +5,11 @@
     get standard() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
     get voice_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
     get v5_sref() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
-    get v5_sref_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; }
+    get v5_sref_stable() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_pdd4_gpu() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_pdd4_cpu() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_pdd2_gpu() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; },
+    get v5_pdd2_cpu() { return root.IrodoriInstallConfig?.apiBase || "http://127.0.0.1:8765"; }
   });
 
   const LEGACY_ENGINE_ENDPOINTS = Object.freeze({
@@ -27,7 +31,19 @@
     sref: "v5_sref",
     v5_sref: "v5_sref",
     v5_stable: "v5_sref_stable",
-    v5_sref_stable: "v5_sref_stable"
+    v5_sref_stable: "v5_sref_stable",
+    v5_pdd4: "v5_pdd4_gpu",
+    pdd4: "v5_pdd4_gpu",
+    pdd4_gpu: "v5_pdd4_gpu",
+    v5_pdd4_gpu: "v5_pdd4_gpu",
+    pdd4_cpu: "v5_pdd4_cpu",
+    v5_pdd4_cpu: "v5_pdd4_cpu",
+    v5_pdd2: "v5_pdd2_gpu",
+    pdd2: "v5_pdd2_gpu",
+    pdd2_gpu: "v5_pdd2_gpu",
+    v5_pdd2_gpu: "v5_pdd2_gpu",
+    pdd2_cpu: "v5_pdd2_cpu",
+    v5_pdd2_cpu: "v5_pdd2_cpu"
   });
 
   const DEFAULT_SETTINGS = {
@@ -73,6 +89,9 @@
     longTextMaxChars: 120,
     longTextMaxCharsV3: 120,
     longTextMaxCharsV5Sref: 240,
+    longTextMaxCharsV5PddGpu: 240,
+    longTextMaxCharsV5PddCpu: 80,
+    v5PddCodecDecoder: "auto",
     longTextPreserveDialogue: true,
     longTextKeepCharacterTagsSeparate: true,
     srefPreviewText: "「こんにちは！この声の響き、どうかな？落ち着いた場面でも感情を込めて自然に読めるか試してみよう。」",
@@ -113,7 +132,10 @@
 
   function engineFamily(engine) {
     const normalized = normalizeEngine(engine);
-    return normalized === "v5_sref" || normalized === "v5_sref_stable" ? "v5_sref" : "v3";
+    if (normalized === "v5_sref" || normalized === "v5_sref_stable") return "v5_sref";
+    if (normalized === "v5_pdd4_gpu" || normalized === "v5_pdd4_cpu") return "v5_pdd4";
+    if (normalized === "v5_pdd2_gpu" || normalized === "v5_pdd2_cpu") return "v5_pdd2";
+    return "v3";
   }
 
   function isVoiceStableEngine(engine) {
@@ -121,10 +143,56 @@
     return normalized === "voice_stable" || normalized === "v5_sref_stable";
   }
 
-  function composeEngine(family, voiceStable) {
-    const isV5 = String(family || "").trim().toLowerCase().replace(/[\s-]+/g, "_") === "v5_sref";
-    if (isV5) return voiceStable ? "v5_sref_stable" : "v5_sref";
-    return voiceStable ? "voice_stable" : "standard";
+  function isPddEngine(engine) {
+    const normalized = normalizeEngine(engine);
+    return normalized === "v5_pdd4_gpu"
+      || normalized === "v5_pdd4_cpu"
+      || normalized === "v5_pdd2_gpu"
+      || normalized === "v5_pdd2_cpu";
+  }
+
+  function isPddCpuEngine(engine) {
+    const normalized = normalizeEngine(engine);
+    return normalized === "v5_pdd4_cpu" || normalized === "v5_pdd2_cpu";
+  }
+
+  function pddDeviceForEngine(engine) {
+    return isPddCpuEngine(engine) ? "cpu" : "gpu";
+  }
+
+  function composeEngine(family, subOption) {
+    const norm = String(family || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (norm === "v5_pdd4") {
+      return String(subOption || "").toLowerCase() === "cpu" || subOption === true ? "v5_pdd4_cpu" : "v5_pdd4_gpu";
+    }
+    if (norm === "v5_pdd2") {
+      return String(subOption || "").toLowerCase() === "cpu" || subOption === true ? "v5_pdd2_cpu" : "v5_pdd2_gpu";
+    }
+    const stable = Boolean(subOption);
+    if (norm === "v5_sref") return stable ? "v5_sref_stable" : "v5_sref";
+    return stable ? "voice_stable" : "standard";
+  }
+
+  function splitStrategyForEngine(engine) {
+    const normalized = normalizeEngine(engine);
+    if (isPddCpuEngine(normalized)) return "v5_pdd_cpu";
+    if (isPddEngine(normalized)) return "v5_pdd";
+    if (engineFamily(normalized) === "v5_sref") return "v5_sref";
+    return "v3";
+  }
+
+  function normalizeVoiceCaption(value) {
+    const raw = String(value == null ? "" : value);
+    if (raw.includes("\x00")) return "";
+    const cleaned = raw.replace(/[\r\n\t]+/g, " ").trim();
+    if (!cleaned || cleaned.length > 1000) return "";
+    return cleaned;
+  }
+
+  function normalizePddCodecDecoder(value) {
+    const norm = String(value == null ? "" : value).trim().toLowerCase();
+    if (norm === "w384-48k" || norm === "w768-48k" || norm === "original" || norm === "auto") return norm;
+    return "auto";
   }
 
   function clampMaxChars(value, fallback) {
@@ -161,6 +229,12 @@
   function effectiveLongTextMaxChars(settings, engineOverride = null) {
     const source = settings && typeof settings === "object" ? settings : {};
     const engine = normalizeEngine(engineOverride || source.engine);
+    if (isPddCpuEngine(engine)) {
+      return clampMaxChars(source.longTextMaxCharsV5PddCpu, 80);
+    }
+    if (isPddEngine(engine)) {
+      return clampMaxChars(source.longTextMaxCharsV5PddGpu, 240);
+    }
     if (engineFamily(engine) === "v5_sref") {
       return clampMaxChars(source.longTextMaxCharsV5Sref, 240);
     }
@@ -233,7 +307,10 @@
     const v3Source = source.longTextMaxCharsV3 !== undefined ? source.longTextMaxCharsV3 : source.longTextMaxChars;
     merged.longTextMaxCharsV3 = clampMaxChars(v3Source !== undefined ? v3Source : merged.longTextMaxCharsV3, 120);
     merged.longTextMaxCharsV5Sref = clampMaxChars(merged.longTextMaxCharsV5Sref, 240);
+    merged.longTextMaxCharsV5PddGpu = clampMaxChars(merged.longTextMaxCharsV5PddGpu, 240);
+    merged.longTextMaxCharsV5PddCpu = clampMaxChars(merged.longTextMaxCharsV5PddCpu, 80);
     merged.longTextMaxChars = effectiveLongTextMaxChars(merged, merged.engine);
+    merged.v5PddCodecDecoder = normalizePddCodecDecoder(merged.v5PddCodecDecoder);
     merged.srefPreviewText = typeof merged.srefPreviewText === "string" && merged.srefPreviewText.trim()
       ? merged.srefPreviewText
       : DEFAULT_SETTINGS.srefPreviewText;
@@ -469,7 +546,7 @@
     const keys = ["schemaVersion", "settingsVersion", "apiMode", "customApiUrl", "engine", "defaultVoice",
       "voiceDisplayNames", "voiceEngineOverrides", "characterMappings", "unknownTagBehavior", "narrationEnabled",
       "narratorVoice", "dialogueVoice", "characterTagPriority", "speakerTagOpen", "speakerTagClose", "dialoguePairs",
-      "longTextEnabled", "longTextMaxCharsV3", "longTextMaxCharsV5Sref", "longTextPreserveDialogue", "longTextKeepCharacterTagsSeparate",
+      "longTextEnabled", "longTextMaxCharsV3", "longTextMaxCharsV5Sref", "longTextMaxCharsV5PddGpu", "longTextMaxCharsV5PddCpu", "longTextPreserveDialogue", "longTextKeepCharacterTagsSeparate",
       "wavSaveEnabled", "wavSaveDirectory", "presets", "currentPreset"];
     return Object.fromEntries(keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]]));
   }
@@ -875,7 +952,7 @@
     return null;
   }
 
-  const api = { ENGINE_ENDPOINTS, ENGINE_ALIASES, DEFAULT_SETTINGS, BUILTIN_PRESETS, normalizeEngine, engineFamily, isVoiceStableEngine, composeEngine, effectiveLongTextMaxChars, normalizeSrefInput, pushSrefPreviewHistory, normalizeApiMode, engineForEndpoint, migrateSettings, mergedSettings, normalizeCharacterTag, isNarrationTag, resolveCharacterTag, mappedVoiceForTag, voiceRouteForSegment, characterMappingCandidates, characterMappingGroups, settingsExport, classifyApiError, apiUrlForEngine, apiUrlForSettings, settingsPatchWithoutEngine, engineStoragePatch, settingsDelta, mergeSettingsPatch, reconcileSettingsEditor, presetSettings, cleanText, processText };
+  const api = { ENGINE_ENDPOINTS, ENGINE_ALIASES, DEFAULT_SETTINGS, BUILTIN_PRESETS, normalizeEngine, engineFamily, isVoiceStableEngine, isPddEngine, isPddCpuEngine, pddDeviceForEngine, composeEngine, splitStrategyForEngine, normalizeVoiceCaption, normalizePddCodecDecoder, effectiveLongTextMaxChars, normalizeSrefInput, pushSrefPreviewHistory, normalizeApiMode, engineForEndpoint, migrateSettings, mergedSettings, normalizeCharacterTag, isNarrationTag, resolveCharacterTag, mappedVoiceForTag, voiceRouteForSegment, characterMappingCandidates, characterMappingGroups, settingsExport, classifyApiError, apiUrlForEngine, apiUrlForSettings, settingsPatchWithoutEngine, engineStoragePatch, settingsDelta, mergeSettingsPatch, reconcileSettingsEditor, presetSettings, cleanText, processText };
   root.IrodoriTextProcessor = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

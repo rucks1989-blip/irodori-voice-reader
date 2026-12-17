@@ -17,7 +17,7 @@ let previewAudio = null;
 let previewObjectUrl = "";
 let previewRequestSeq = 0;
 
-const scalarIds = ["speakerTagOpen", "speakerTagClose", "unknownTagBehavior", "longTextMaxCharsV3", "longTextMaxCharsV5Sref", "wavSaveDirectory", "srefPreviewText"];
+const scalarIds = ["speakerTagOpen", "speakerTagClose", "unknownTagBehavior", "longTextMaxCharsV3", "longTextMaxCharsV5Sref", "longTextMaxCharsV5PddGpu", "longTextMaxCharsV5PddCpu", "v5PddCodecDecoder", "wavSaveDirectory", "srefPreviewText"];
 const checkIds = ["chatgptEnabled", "geminiEnabled", "museEnabled", "autoPlay", "wavSaveEnabled", "timingDebug", "narrationEnabled", "characterTagPriority", "removeMarkdown", "readUrls", "readCodeBlocks", "longTextEnabled", "longTextPreserveDialogue", "longTextKeepCharacterTagsSeparate"];
 const voiceIds = ["defaultVoice", "narratorVoice", "dialogueVoice"];
 
@@ -167,6 +167,17 @@ function addRegex(item = { pattern: "", flags: "gu", replacement: "", enabled: t
   $("regexRows").appendChild(row);
 }
 
+function updateEngineSubControls(family, custom = false) {
+  const isPdd = family === "v5_pdd4" || family === "v5_pdd2";
+  if ($("voiceStableSubControl")) $("voiceStableSubControl").hidden = isPdd;
+  if ($("pddDeviceSubControl")) $("pddDeviceSubControl").hidden = !isPdd;
+  if ($("voiceStableMode")) $("voiceStableMode").disabled = custom || isPdd;
+  for (const input of document.querySelectorAll('input[name="pddDevice"]')) {
+    input.disabled = custom || !isPdd;
+  }
+  if ($("v5PddCodecDecoder")) $("v5PddCodecDecoder").disabled = custom || !isPdd;
+}
+
 function renderApiMode() {
   const custom = current.apiMode === "custom";
   const modeInput = document.querySelector(`input[name="apiMode"][value="${custom ? "custom" : "managed"}"]`);
@@ -175,7 +186,7 @@ function renderApiMode() {
   $("customApiControls").hidden = !custom;
   $("customApiUrl").value = current.customApiUrl || "";
   for (const input of document.querySelectorAll('input[name="engineFamily"]')) input.disabled = custom;
-  if ($("voiceStableMode")) $("voiceStableMode").disabled = custom;
+  updateEngineSubControls(Processor.engineFamily(current.engine), custom);
 }
 
 function render(value) {
@@ -186,6 +197,11 @@ function render(value) {
   const engineInput = document.querySelector(`input[name="engineFamily"][value="${family}"]`);
   if (engineInput) engineInput.checked = true;
   if ($("voiceStableMode")) $("voiceStableMode").checked = Processor.isVoiceStableEngine(current.engine);
+  const pddDevice = Processor.pddDeviceForEngine(current.engine);
+  for (const input of document.querySelectorAll('input[name="pddDevice"]')) {
+    input.checked = input.value === pddDevice;
+  }
+  updateEngineSubControls(family, current.apiMode === "custom");
   for (const id of scalarIds) $(id).value = current[id];
   for (const id of checkIds) $(id).checked = Boolean(current[id]);
   $("wavSaveStatus").textContent = current.wavSaveEnabled
@@ -204,6 +220,7 @@ function render(value) {
   renderPresetList();
   renderVoiceCards();
   renderSrefPreviewState();
+  renderCaptionPreviewState();
 }
 
 function lines(id) {
@@ -215,8 +232,11 @@ function readForm(validate = true) {
   value.apiMode = current.apiMode;
   value.customApiUrl = current.customApiUrl;
   const family = document.querySelector('input[name="engineFamily"]:checked')?.value || Processor.engineFamily(current.engine);
-  const stable = Boolean($("voiceStableMode")?.checked);
-  value.engine = Processor.composeEngine(family, stable);
+  const isPdd = family === "v5_pdd4" || family === "v5_pdd2";
+  const subOption = isPdd
+    ? (document.querySelector('input[name="pddDevice"]:checked')?.value || Processor.pddDeviceForEngine(current.engine))
+    : Boolean($("voiceStableMode")?.checked);
+  value.engine = Processor.composeEngine(family, subOption);
   for (const id of scalarIds) value[id] = id.startsWith("longText") ? Number($(id).value) : $(id).value.trim();
   for (const id of checkIds) value[id] = $(id).checked;
   for (const id of voiceIds) value[id] = $(id).value;
@@ -258,14 +278,23 @@ async function syncSettingsEditor() {
 function setEngineControls(engine, disabled = false) {
   const family = Processor.engineFamily(engine);
   const stable = Processor.isVoiceStableEngine(engine);
+  const pddDevice = Processor.pddDeviceForEngine(engine);
+  const isPdd = family === "v5_pdd4" || family === "v5_pdd2";
   for (const input of document.querySelectorAll('input[name="engineFamily"]')) {
     input.checked = input.value === family;
     input.disabled = disabled;
   }
   if ($("voiceStableMode")) {
     $("voiceStableMode").checked = stable;
-    $("voiceStableMode").disabled = disabled;
+    $("voiceStableMode").disabled = disabled || isPdd;
   }
+  for (const input of document.querySelectorAll('input[name="pddDevice"]')) {
+    input.checked = input.value === pddDevice;
+    input.disabled = disabled || !isPdd;
+  }
+  if ($("voiceStableSubControl")) $("voiceStableSubControl").hidden = isPdd;
+  if ($("pddDeviceSubControl")) $("pddDeviceSubControl").hidden = !isPdd;
+  if ($("v5PddCodecDecoder")) $("v5PddCodecDecoder").disabled = disabled || !isPdd;
 }
 
 async function selectEngine(engine) {
@@ -297,7 +326,7 @@ async function selectEngine(engine) {
 
 async function selectApiMode(mode, customApiUrl = $("customApiUrl").value) {
   const previous = current;
-  for (const input of document.querySelectorAll('input[name="apiMode"], input[name="engineFamily"], #voiceStableMode')) input.disabled = true;
+  for (const input of document.querySelectorAll('input[name="apiMode"], input[name="engineFamily"], #voiceStableMode, input[name="pddDevice"]')) input.disabled = true;
   setResult(mode === "custom" ? "既存Irodori-TTS APIへ切り替えています…" : "Voice Reader管理APIへ切り替えています…", true);
   try {
     const result = await api.runtime.sendMessage({ type: "set-api-mode", apiMode: mode, customApiUrl });
@@ -313,9 +342,10 @@ async function selectApiMode(mode, customApiUrl = $("customApiUrl").value) {
     setResult(`API利用方法の変更に失敗しました: ${error.message}`, false);
     return false;
   } finally {
-    for (const input of document.querySelectorAll('input[name="apiMode"], input[name="engineFamily"], #voiceStableMode')) {
+    for (const input of document.querySelectorAll('input[name="apiMode"], input[name="engineFamily"], #voiceStableMode, input[name="pddDevice"]')) {
       input.disabled = current.apiMode === "custom" && input.name !== "apiMode";
     }
+    updateEngineSubControls(Processor.engineFamily(current.engine), current.apiMode === "custom");
   }
 }
 
@@ -377,6 +407,11 @@ async function refreshVoiceState() {
 
 function voiceTypeLabel(type, reference = "") {
   if (type === "sref") return `sref（${reference || "sref:"} / v5-sref専用）`;
+  if (type === "voice_caption") {
+    const snippet = String(reference || "").trim();
+    const short = snippet.length > 36 ? `${snippet.slice(0, 36)}…` : snippet;
+    return `Voice Caption（${short || "指定済み"} / PDD専用）`;
+  }
   if (type === "speaker_embedding") return "speaker.safetensors（v5-sref時は声質変化）";
   if (type === "safetensors") return "safetensors（生成未対応）";
   return "WAV";
@@ -385,12 +420,22 @@ function voiceTypeLabel(type, reference = "") {
 function updateVoiceTypeInputs() {
   const voiceType = document.querySelector('input[name="voiceType"]:checked')?.value || "reference_wav";
   const isSref = voiceType === "sref";
-  if ($("voiceFileRow")) $("voiceFileRow").hidden = isSref;
+  const isCaption = voiceType === "voice_caption";
+  if ($("voiceFileRow")) $("voiceFileRow").hidden = isSref || isCaption;
   if ($("voiceSrefRow")) $("voiceSrefRow").hidden = !isSref;
+  if ($("voiceCaptionRow")) $("voiceCaptionRow").hidden = !isCaption;
+  if (isCaption) renderCaptionPreviewState();
 }
 
 function setSrefPreviewStatus(text, ok = true) {
   const el = $("srefPreviewStatus");
+  if (!el) return;
+  el.textContent = text || "";
+  el.className = text ? (ok ? "hint ok" : "hint error") : "hint";
+}
+
+function setCaptionPreviewStatus(text, ok = true) {
+  const el = $("captionPreviewStatus");
   if (!el) return;
   el.textContent = text || "";
   el.className = text ? (ok ? "hint ok" : "hint error") : "hint";
@@ -412,7 +457,16 @@ function stopSrefPreview(clearStatus = false) {
     previewObjectUrl = "";
   }
   if ($("srefPreviewStop")) $("srefPreviewStop").hidden = true;
-  if (clearStatus) setSrefPreviewStatus("停止しました。", true);
+  if ($("captionPreviewStop")) $("captionPreviewStop").hidden = true;
+  if (clearStatus) {
+    setSrefPreviewStatus("停止しました。", true);
+    setCaptionPreviewStatus("停止しました。", true);
+  }
+}
+
+function stopCaptionPreview(clearStatus = false) {
+  stopSrefPreview(false);
+  if (clearStatus) setCaptionPreviewStatus("停止しました。", true);
 }
 
 function randomSrefSeed() {
@@ -430,6 +484,7 @@ function randomSrefSeed() {
 
 function renderSrefPreviewState() {
   const badge = $("srefPreviewEngineBadge");
+  const isSrefEngine = Processor.engineFamily(current.engine) === "v5_sref";
   if (badge) {
     badge.className = "engine-badge";
     if (current.apiMode === "custom") {
@@ -441,12 +496,15 @@ function renderSrefPreviewState() {
       badge.textContent = "試聴中: v5-sref (通常)";
       badge.classList.add("badge-v5");
     } else {
-      badge.textContent = "現在: Irodori v3（試聴不可）";
+      badge.textContent = `現在: ${ApiState.label(current.engine)}（試聴不可）`;
       badge.classList.add("badge-v3");
     }
   }
+  if ($("srefPreviewNoticeText") && !isSrefEngine) {
+    $("srefPreviewNoticeText").textContent = `現在は ${ApiState.label(current.engine)} を使用中です。sref 試聴には v5-sref への切替が必要です。`;
+  }
   if ($("srefPreviewV3Notice")) {
-    $("srefPreviewV3Notice").hidden = current.apiMode === "custom" || Processor.engineFamily(current.engine) === "v5_sref";
+    $("srefPreviewV3Notice").hidden = current.apiMode === "custom" || isSrefEngine;
   }
   const wrap = $("srefPreviewHistoryWrap");
   const container = $("srefPreviewHistory");
@@ -577,6 +635,101 @@ async function playSrefPreview(rawSref) {
   }
 }
 
+function renderCaptionPreviewState() {
+  const badge = $("captionPreviewEngineBadge");
+  const isPdd = Processor.isPddEngine(current.engine);
+  if (badge) {
+    badge.className = "engine-badge";
+    if (current.apiMode === "custom") {
+      badge.textContent = "試聴エンジン: 既存API";
+    } else if (isPdd) {
+      badge.textContent = `試聴中: ${ApiState.label(current.engine)}`;
+      badge.classList.add("badge-pdd");
+    } else {
+      badge.textContent = `現在: ${ApiState.label(current.engine)}（試聴不可）`;
+      badge.classList.add("badge-v3");
+    }
+  }
+  if ($("captionPreviewNoticeText") && !isPdd) {
+    $("captionPreviewNoticeText").textContent = `現在は ${ApiState.label(current.engine)} を使用中です。Voice Caption 試聴には v5-pdd4 または v5-pdd2 への切替が必要です。`;
+  }
+  if ($("captionPreviewPddNotice")) {
+    $("captionPreviewPddNotice").hidden = current.apiMode === "custom" || isPdd;
+  }
+}
+
+async function playCaptionPreview() {
+  const caption = Processor.normalizeVoiceCaption($("voiceCaption")?.value);
+  if (!caption) {
+    setCaptionPreviewStatus("Voice Caption を入力してください（1000文字以内）。", false);
+    return;
+  }
+  const text = String($("srefPreviewText")?.value || "").trim();
+  if (!text) {
+    setCaptionPreviewStatus("上の「試聴用テスト文章」を入力してください。", false);
+    return;
+  }
+  stopSrefPreview(false);
+  const seq = previewRequestSeq;
+  const controller = new AbortController();
+  previewAbort = controller;
+  if ($("captionPreviewStop")) $("captionPreviewStop").hidden = false;
+  setCaptionPreviewStatus("生成準備中…", true);
+
+  try {
+    const prep = await api.runtime.sendMessage({ type: "prepare-caption-preview" });
+    if (seq !== previewRequestSeq) return;
+    if (prep && prep.needsV5Pdd) {
+      stopSrefPreview(false);
+      renderCaptionPreviewState();
+      setCaptionPreviewStatus("現在は PDD 以外のエンジンを使用中のため、「v5-pdd4 (GPU) に切り替える」ボタンから切り替えて試聴してください。", false);
+      return;
+    }
+    const engineLabel = ApiState.label(prep.engine || current.engine);
+    setCaptionPreviewStatus(`生成中: Voice Caption（${engineLabel}）…`, true);
+    const endpoint = `${String(prep.apiUrl || Processor.apiUrlForSettings(current)).replace(/\/$/, "")}/v1/preview/caption`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        voice_caption: caption,
+        input: text,
+        engine: prep.engine || current.engine,
+        codec_decoder: Processor.normalizePddCodecDecoder($("v5PddCodecDecoder")?.value || current.v5PddCodecDecoder)
+      }),
+      signal: controller.signal
+    });
+    if (seq !== previewRequestSeq) return;
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      throw new Error(errBody.message || errBody.error || `APIエラー: HTTP ${response.status}`);
+    }
+    const blob = await response.blob();
+    if (seq !== previewRequestSeq) return;
+    previewAbort = null;
+    previewObjectUrl = URL.createObjectURL(blob);
+    const audio = new Audio(previewObjectUrl);
+    previewAudio = audio;
+    audio.addEventListener("ended", () => {
+      if (previewAudio !== audio) return;
+      stopSrefPreview(false);
+      setCaptionPreviewStatus(`試聴完了（${engineLabel}）`, true);
+    });
+    audio.addEventListener("error", () => {
+      if (previewAudio !== audio) return;
+      stopSrefPreview(false);
+      setCaptionPreviewStatus("試聴音声の再生に失敗しました。", false);
+    });
+    setCaptionPreviewStatus(`再生中（${engineLabel}）`, true);
+    await audio.play();
+  } catch (error) {
+    if (error && error.name === "AbortError") return;
+    if (seq !== previewRequestSeq) return;
+    stopSrefPreview(false);
+    setCaptionPreviewStatus(`試聴エラー: ${error.message || String(error)}`, false);
+  }
+}
+
 function renderVoiceCards() {
   if (!$(`voiceCards`)) return;
   const displayedVoices = [...voices, ...[...configuredVoices.values()].filter((voice) => !voices.some((item) => item.id === voice.id))];
@@ -589,7 +742,7 @@ function renderVoiceCards() {
     title.textContent = voice.name || voice.id;
     const details = document.createElement("p");
     const refText = voice.reference || configVoice?.reference || "";
-    const sourceLabel = voice.source === "auto" ? "　自動検出" : (voice.type === "sref" ? "　sref登録" : (configVoice ? (configVoice.managed ? "　管理コピー" : "　既存登録") : "　設定登録"));
+    const sourceLabel = voice.source === "auto" ? "　自動検出" : (voice.type === "sref" ? "　sref登録" : (voice.type === "voice_caption" ? "　Caption登録" : (configVoice ? (configVoice.managed ? "　管理コピー" : "　既存登録") : "　設定登録")));
     details.textContent = `ID: ${voice.id}　種類: ${voiceTypeLabel(voice.type, refText)}${sourceLabel}`;
     text.append(title, details);
     card.append(text);
@@ -634,11 +787,13 @@ function showVoiceForm(voice = null, configVoice = null) {
   $("voiceId").disabled = Boolean(voice);
   $("voiceFile").value = "";
   const type = voice ? voice.type : "reference_wav";
+  const virtualTypes = new Set(["sref", "voice_caption"]);
   for (const r of document.querySelectorAll('input[name="voiceType"]')) {
     r.checked = r.value === type;
-    r.disabled = Boolean(voice && (voice.type === "sref" || r.value === "sref") && r.value !== type);
+    r.disabled = Boolean(voice && (virtualTypes.has(voice.type) || virtualTypes.has(r.value)) && r.value !== type);
   }
   if ($("voiceSref")) $("voiceSref").value = type === "sref" ? (voice?.reference || configVoice?.reference || "") : "";
+  if ($("voiceCaption")) $("voiceCaption").value = type === "voice_caption" ? (voice?.reference || configVoice?.reference || "") : "";
   updateVoiceTypeInputs();
   $("voiceFileHint").textContent = voice ? "名前だけ変更する場合、ファイル選択は不要です。選択すると管理コピーを置き換えます。" : "登録時はファイルを選択してください。";
   $("registerVoice").textContent = voice ? "変更を保存" : "登録";
@@ -671,6 +826,14 @@ async function registerVoice() {
       type: "native-control",
       command: editingVoiceId ? "voice_update" : "voice_import",
       id, name, voiceType: "sref", sref
+    });
+  } else if (voiceType === "voice_caption") {
+    const caption = Processor.normalizeVoiceCaption($("voiceCaption")?.value);
+    if (!caption) throw new Error("Voice Caption を入力してください（1000文字以内）。");
+    operation = await api.runtime.sendMessage({
+      type: "native-control",
+      command: editingVoiceId ? "voice_update" : "voice_import",
+      id, name, voiceType: "voice_caption", voice_caption: caption
     });
   } else if (editingVoiceId && !file) {
     operation = await api.runtime.sendMessage({ type: "native-control", command: "voice_update", id, name });
@@ -711,7 +874,7 @@ function showDeleteVoice(voice, configVoice) {
   $("deleteVoiceReferences").textContent = auto
     ? (references.length ? `現在参照中: ${references.join("、")}。一覧から外しても元のWAVやEmbeddingは削除しません。` : "一覧から外しても元のWAVやEmbeddingは削除しません。")
     : (references.length ? `現在参照中: ${references.join("、")}。削除後は各設定を別のVoiceへ変更してください。` : "このVoiceを参照している設定はありません。");
-  $("deleteManagedLabel").hidden = auto || !configVoice?.managed || voice.type === "sref";
+  $("deleteManagedLabel").hidden = auto || !configVoice?.managed || voice.type === "sref" || voice.type === "voice_caption";
   $("deleteManagedFile").checked = false;
   $("deleteVoicePanel").hidden = false;
   $("voiceForm").hidden = true;
@@ -785,9 +948,19 @@ async function refreshEngineHealth() {
     const result = await api.runtime.sendMessage({ type: "engine-health" });
     $("standardHealth").textContent = `v3: ${ApiState.text(result.standard)}（${new URL(Processor.apiUrlForEngine("standard")).port}）`;
     $("stableHealth").textContent = `v5-sref: ${ApiState.text(result.v5_sref)}（${new URL(Processor.apiUrlForEngine("v5_sref")).port}）`;
+    if ($("pdd4Health")) {
+      const pdd4 = result.v5_pdd4_gpu?.state === "connected" || result.v5_pdd4_gpu?.state === "starting" ? result.v5_pdd4_gpu : result.v5_pdd4_cpu;
+      $("pdd4Health").textContent = `v5-pdd4: ${ApiState.text(pdd4)}（${result.v5_pdd4_cpu?.state === "connected" ? "CPU" : "GPU"}）`;
+    }
+    if ($("pdd2Health")) {
+      const pdd2 = result.v5_pdd2_gpu?.state === "connected" || result.v5_pdd2_gpu?.state === "starting" ? result.v5_pdd2_gpu : result.v5_pdd2_cpu;
+      $("pdd2Health").textContent = `v5-pdd2: ${ApiState.text(pdd2)}（${result.v5_pdd2_cpu?.state === "connected" ? "CPU" : "GPU"}）`;
+    }
   } catch (error) {
     $("standardHealth").textContent = `v3: 確認失敗`;
     $("stableHealth").textContent = `v5-sref: 確認失敗`;
+    if ($("pdd4Health")) $("pdd4Health").textContent = `v5-pdd4: 確認失敗`;
+    if ($("pdd2Health")) $("pdd2Health").textContent = `v5-pdd2: 確認失敗`;
   }
 }
 
@@ -895,6 +1068,21 @@ $("srefPreviewApplyToForm")?.addEventListener("click", () => applySrefToVoiceFor
 $("switchToV5SrefForPreview")?.addEventListener("click", () => {
   selectEngine(Processor.composeEngine("v5_sref", Processor.isVoiceStableEngine(current.engine)));
 });
+$("captionPreviewPlay")?.addEventListener("click", () => playCaptionPreview());
+$("captionPreviewStop")?.addEventListener("click", () => stopCaptionPreview(true));
+$("switchToV5PddForPreview")?.addEventListener("click", () => {
+  selectEngine("v5_pdd4_gpu");
+});
+for (const chip of document.querySelectorAll(".caption-preset-chip")) {
+  chip.addEventListener("click", () => {
+    const caption = chip.dataset.caption || "";
+    if ($("voiceCaption")) {
+      $("voiceCaption").value = caption;
+      $("voiceCaption").focus();
+      setCaptionPreviewStatus(`プリセット「${chip.textContent}」を入力欄にセットしました。`, true);
+    }
+  });
+}
 $("srefPreviewText")?.addEventListener("change", () => {
   const value = String($("srefPreviewText").value || "").trim() || Processor.DEFAULT_SETTINGS.srefPreviewText;
   $("srefPreviewText").value = value;
@@ -908,14 +1096,28 @@ $("save").addEventListener("click", save);
 for (const input of document.querySelectorAll('input[name="voiceType"]')) input.addEventListener("change", updateVoiceTypeInputs);
 function onEngineControlChange() {
   const family = document.querySelector('input[name="engineFamily"]:checked')?.value || Processor.engineFamily(current.engine);
-  const stable = Boolean($("voiceStableMode")?.checked);
-  const nextEngine = Processor.composeEngine(family, stable);
+  const isPdd = family === "v5_pdd4" || family === "v5_pdd2";
+  updateEngineSubControls(family, current.apiMode === "custom");
+  const subOption = isPdd
+    ? (document.querySelector('input[name="pddDevice"]:checked')?.value || Processor.pddDeviceForEngine(current.engine))
+    : Boolean($("voiceStableMode")?.checked);
+  const nextEngine = Processor.composeEngine(family, subOption);
   if (nextEngine !== current.engine) selectEngine(nextEngine);
 }
 for (const input of document.querySelectorAll('input[name="engineFamily"]')) input.addEventListener("change", () => {
   if (input.checked) onEngineControlChange();
 });
 $("voiceStableMode")?.addEventListener("change", onEngineControlChange);
+for (const input of document.querySelectorAll('input[name="pddDevice"]')) input.addEventListener("change", () => {
+  if (input.checked) onEngineControlChange();
+});
+$("v5PddCodecDecoder")?.addEventListener("change", () => {
+  const nextDecoder = Processor.normalizePddCodecDecoder($("v5PddCodecDecoder").value);
+  $("v5PddCodecDecoder").value = nextDecoder;
+  persistSrefSettingsPatch({ v5PddCodecDecoder: nextDecoder }).then(() => {
+    setResult(`PDD コーデックデコーダを ${nextDecoder} に保存しました。`, true);
+  }).catch((error) => setResult(`保存に失敗しました: ${error.message}`, false));
+});
 $("loadPreset").addEventListener("click", () => {
   const [kind, name] = $("preset").value.split(":");
   const preset = kind === "builtin" ? builtins[name] : (current.presets || {})[name];

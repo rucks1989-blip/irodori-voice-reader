@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import base64
 import errno
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
 import os
@@ -78,7 +79,65 @@ ENGINE_DEFINITIONS = {
         "stop_api_script": "stop_kurisu_voice_api.ps1",
         "stop_backend_script": "stop_speech_v5_sref.ps1",
     },
+    "v5_pdd4_gpu": {
+        "label": "v5-pdd4 (GPU)",
+        "backend_group": "v5_pdd4_gpu",
+        "model_key": "v5_pdd4_model",
+        "default_model": "models/gguf/Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf",
+        "port_key": "v5_pdd4_gpu_port",
+        "default_port": 18093,
+        "api_health_url": "http://127.0.0.1:8765/health",
+        "backend_health_url": "http://127.0.0.1:18093/health",
+        "start_script": "start_kurisu_voice_api.ps1",
+        "start_backend_script": "start_speech_v5_pdd.ps1",
+        "stop_api_script": "stop_kurisu_voice_api.ps1",
+        "stop_backend_script": "stop_speech_v5_pdd.ps1",
+    },
+    "v5_pdd4_cpu": {
+        "label": "v5-pdd4 (CPU)",
+        "backend_group": "v5_pdd4_cpu",
+        "model_key": "v5_pdd4_model",
+        "default_model": "models/gguf/Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf",
+        "port_key": "v5_pdd4_cpu_port",
+        "default_port": 18094,
+        "api_health_url": "http://127.0.0.1:8765/health",
+        "backend_health_url": "http://127.0.0.1:18094/health",
+        "start_script": "start_kurisu_voice_api.ps1",
+        "start_backend_script": "start_speech_v5_pdd.ps1",
+        "stop_api_script": "stop_kurisu_voice_api.ps1",
+        "stop_backend_script": "stop_speech_v5_pdd.ps1",
+    },
+    "v5_pdd2_gpu": {
+        "label": "v5-pdd2 (GPU)",
+        "backend_group": "v5_pdd2_gpu",
+        "model_key": "v5_pdd2_model",
+        "default_model": "models/gguf/Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf",
+        "port_key": "v5_pdd2_gpu_port",
+        "default_port": 18095,
+        "api_health_url": "http://127.0.0.1:8765/health",
+        "backend_health_url": "http://127.0.0.1:18095/health",
+        "start_script": "start_kurisu_voice_api.ps1",
+        "start_backend_script": "start_speech_v5_pdd.ps1",
+        "stop_api_script": "stop_kurisu_voice_api.ps1",
+        "stop_backend_script": "stop_speech_v5_pdd.ps1",
+    },
+    "v5_pdd2_cpu": {
+        "label": "v5-pdd2 (CPU)",
+        "backend_group": "v5_pdd2_cpu",
+        "model_key": "v5_pdd2_model",
+        "default_model": "models/gguf/Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf",
+        "port_key": "v5_pdd2_cpu_port",
+        "default_port": 18096,
+        "api_health_url": "http://127.0.0.1:8765/health",
+        "backend_health_url": "http://127.0.0.1:18096/health",
+        "start_script": "start_kurisu_voice_api.ps1",
+        "start_backend_script": "start_speech_v5_pdd.ps1",
+        "stop_api_script": "stop_kurisu_voice_api.ps1",
+        "stop_backend_script": "stop_speech_v5_pdd.ps1",
+    },
 }
+BACKEND_GROUPS = ("v3", "v5_sref", "v5_pdd4_gpu", "v5_pdd4_cpu", "v5_pdd2_gpu", "v5_pdd2_cpu")
+PDD_BACKEND_GROUPS = ("v5_pdd4_gpu", "v5_pdd4_cpu", "v5_pdd2_gpu", "v5_pdd2_cpu")
 
 
 def log_event(event: str, **fields) -> None:
@@ -604,28 +663,44 @@ def _stop_owned_engine_processes(config: dict, engine: str, *, include_api: bool
     engine = _engine_name(engine)
     stop_v3 = backend_group in (None, "v3")
     stop_v5 = backend_group in (None, "v5_sref")
+    stop_pdd = backend_group in (None, "v5_pdd", *PDD_BACKEND_GROUPS)
     root = _ps_literal(config["root"])
     backend_v3 = _ps_literal(_configured_backend_executable(config, "standard"))
     api_script = _ps_literal(config["root"] / "kurisu_voice_api.py")
     backend_config = _ps_literal(config["root"] / "config" / "audio_cpp_server.shared.json")
     v5_exe = _ps_literal(_resolve_v5_path(Path(config["root"]), config.get("v5_sref_executable"), "speech-cpp/bin/speech.exe"))
     v5_port = int(config.get("v5_sref_port") or 18092)
+    pdd_exe = _ps_literal(_resolve_v5_path(Path(config["root"]), config.get("v5_pdd_executable"), "speech-cpp-v0.19.0/bin/speech.exe"))
+    if backend_group in PDD_BACKEND_GROUPS:
+        pdd_ports = [int(config.get(ENGINE_DEFINITIONS[backend_group]["port_key"]) or ENGINE_DEFINITIONS[backend_group]["default_port"])]
+    else:
+        pdd_ports = [int(config.get(ENGINE_DEFINITIONS[g]["port_key"]) or ENGINE_DEFINITIONS[g]["default_port"]) for g in PDD_BACKEND_GROUPS]
+    pdd_ports_literal = "@(" + ",".join(str(p) for p in pdd_ports) + ")"
     command = f"""
 $root = [IO.Path]::GetFullPath({root})
 $includeApi = {"$true" if include_api else "$false"}
 $stopV3 = {"$true" if stop_v3 else "$false"}
 $stopV5 = {"$true" if stop_v5 else "$false"}
+$stopPdd = {"$true" if stop_pdd else "$false"}
 $apiScript = {api_script}
 $backendConfig = {backend_config}
 $backendV3 = [IO.Path]::GetFullPath({backend_v3})
 $v5Exe = [IO.Path]::GetFullPath({v5_exe})
 $v5Port = {v5_port}
+$pddExe = [IO.Path]::GetFullPath({pdd_exe})
+$pddPorts = {pdd_ports_literal}
 $items = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {{
     $line = [string]$_.CommandLine
     $apiMatch = $includeApi -and $_.Name -in @('python.exe','pythonw.exe') -and $line.IndexOf($apiScript, [StringComparison]::OrdinalIgnoreCase) -ge 0
     $v3Match = $stopV3 -and $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $backendV3) -and $line.IndexOf($backendConfig, [StringComparison]::OrdinalIgnoreCase) -ge 0
     $v5Match = $stopV5 -and $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $v5Exe) -and ($line -match "(?:^|\\s)--port\\s+$v5Port(?:\\s|$)")
-    $apiMatch -or $v3Match -or $v5Match
+    $pddMatch = $false
+    if ($stopPdd -and $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $pddExe)) {{
+        foreach ($p in $pddPorts) {{
+            if ($line -match "(?:^|\\s)--port\\s+$p(?:\\s|$)") {{ $pddMatch = $true; break }}
+        }}
+    }}
+    $apiMatch -or $v3Match -or $v5Match -or $pddMatch
 }})
 foreach ($item in $items) {{
     if ($item.ProcessId -and $item.ProcessId -ne $PID) {{
@@ -789,10 +864,33 @@ def load_config() -> dict:
     v5_backend_health = f"http://{v5_host}:{v5_port}/health" if has_v5_runtime else v3_backend_health
     v5_exe = str(_resolve_v5_path(root, runtime.get("v5_sref_executable"), "speech-cpp/bin/speech.exe"))
     v5_model = str(_resolve_v5_path(root, runtime.get("v5_sref_model"), "models/gguf/Irodori-TTS-1.3B-sref-v5-Q8_0.gguf"))
+    pdd_host = str(runtime.get("v5_pdd_host") or "127.0.0.1").strip() or "127.0.0.1"
+    pdd4_gpu_port = int(runtime.get("v5_pdd4_gpu_port") or 18093)
+    pdd4_cpu_port = int(runtime.get("v5_pdd4_cpu_port") or 18094)
+    pdd2_gpu_port = int(runtime.get("v5_pdd2_gpu_port") or 18095)
+    pdd2_cpu_port = int(runtime.get("v5_pdd2_cpu_port") or 18096)
+    pdd_exe = str(_resolve_v5_path(root, runtime.get("v5_pdd_executable"), "speech-cpp-v0.19.0/bin/speech.exe"))
+    pdd4_model = str(_resolve_v5_path(root, runtime.get("v5_pdd4_model"), "models/gguf/Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf"))
+    pdd2_model = str(_resolve_v5_path(root, runtime.get("v5_pdd2_model"), "models/gguf/Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf"))
+    has_pdd_runtime = any(
+        k in runtime for k in (
+            "v5_pdd_host", "v5_pdd4_gpu_port", "v5_pdd4_cpu_port",
+            "v5_pdd2_gpu_port", "v5_pdd2_cpu_port", "v5_pdd_executable",
+            "v5_pdd4_model", "v5_pdd2_model",
+        )
+    ) or Path(pdd_exe).is_file()
+    backend_health_urls = {
+        "v3": v3_backend_health,
+        "v5_sref": v5_backend_health,
+        "v5_pdd4_gpu": f"http://{pdd_host}:{pdd4_gpu_port}/health" if has_pdd_runtime else v3_backend_health,
+        "v5_pdd4_cpu": f"http://{pdd_host}:{pdd4_cpu_port}/health" if has_pdd_runtime else v3_backend_health,
+        "v5_pdd2_gpu": f"http://{pdd_host}:{pdd2_gpu_port}/health" if has_pdd_runtime else v3_backend_health,
+        "v5_pdd2_cpu": f"http://{pdd_host}:{pdd2_cpu_port}/health" if has_pdd_runtime else v3_backend_health,
+    }
     api_health = value.get("health_url", "http://127.0.0.1:8765/health")
     for eid, definition in ENGINE_DEFINITIONS.items():
         definition["api_health_url"] = api_health
-        definition["backend_health_url"] = v5_backend_health if definition["backend_group"] == "v5_sref" else v3_backend_health
+        definition["backend_health_url"] = backend_health_urls.get(definition["backend_group"], v3_backend_health)
     return {
         "root": root,
         "chrome_extension_id": value.get("chrome_extension_id", "aeaichhflmacmifblidbpojgfemjijlb"),
@@ -800,13 +898,45 @@ def load_config() -> dict:
         "health_url": api_health,
         "backend_health_url": v3_backend_health,
         "v5_sref_backend_health_url": v5_backend_health,
+        "backend_health_urls": backend_health_urls,
         "v5_sref_executable": v5_exe,
         "v5_sref_model": v5_model,
         "v5_sref_port": v5_port,
+        "v5_pdd_executable": pdd_exe,
+        "v5_pdd4_model": pdd4_model,
+        "v5_pdd2_model": pdd2_model,
+        "v5_pdd_host": pdd_host,
+        "v5_pdd4_gpu_port": pdd4_gpu_port,
+        "v5_pdd4_cpu_port": pdd4_cpu_port,
+        "v5_pdd2_gpu_port": pdd2_gpu_port,
+        "v5_pdd2_cpu_port": pdd2_cpu_port,
         "start_task": value.get("start_task", ""),
         "startup_timeout_seconds": max(1.0, float(value.get("startup_timeout_seconds", DEFAULT_STARTUP_TIMEOUT_SECONDS))),
         "startup_poll_interval_seconds": max(0.25, float(value.get("startup_poll_interval_seconds", DEFAULT_STARTUP_POLL_INTERVAL_SECONDS))),
     }
+
+
+def _backend_health_url_for_group(config: dict, backend_group: str) -> str:
+    urls = config.get("backend_health_urls")
+    if isinstance(urls, dict) and backend_group in urls:
+        return str(urls[backend_group])
+    if backend_group == "v5_sref":
+        return str(config.get("v5_sref_backend_health_url") or ENGINE_DEFINITIONS["v5_sref"]["backend_health_url"])
+    if backend_group in PDD_BACKEND_GROUPS:
+        definition = ENGINE_DEFINITIONS[backend_group]
+        host = str(config.get("v5_pdd_host") or "127.0.0.1")
+        port = int(config.get(definition["port_key"]) or definition["default_port"])
+        return f"http://{host}:{port}/health"
+    return str(config.get("backend_health_url") or ENGINE_DEFINITIONS["standard"]["backend_health_url"])
+
+
+def _probe_urls_parallel(urls: list[str]) -> dict[str, dict]:
+    unique = [u for u in dict.fromkeys(urls) if u]
+    if not unique:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(8, len(unique))) as executor:
+        results = list(executor.map(_http_health, unique))
+    return dict(zip(unique, results))
 
 
 def _http_health(url: str) -> dict:
@@ -829,6 +959,14 @@ def _engine_name(value: object) -> str:
         "v5": "v5_sref",
         "sref": "v5_sref",
         "v5_stable": "v5_sref_stable",
+        "v5_pdd4": "v5_pdd4_gpu",
+        "pdd4": "v5_pdd4_gpu",
+        "pdd4_gpu": "v5_pdd4_gpu",
+        "pdd4_cpu": "v5_pdd4_cpu",
+        "v5_pdd2": "v5_pdd2_gpu",
+        "pdd2": "v5_pdd2_gpu",
+        "pdd2_gpu": "v5_pdd2_gpu",
+        "pdd2_cpu": "v5_pdd2_cpu",
     }.get(engine, engine)
     if engine not in ENGINE_DEFINITIONS:
         raise ValueError("未対応の生成エンジンです。")
@@ -838,10 +976,11 @@ def _engine_name(value: object) -> str:
 def engine_health(config: dict, engine: str, api: dict | None = None, backend: dict | None = None) -> dict:
     engine = _engine_name(engine)
     definition = ENGINE_DEFINITIONS[engine]
-    api_url = definition["api_health_url"]
+    api_url = config.get("health_url") or definition["api_health_url"]
     if api is None:
         api = _http_health(f"{api_url}?engine={engine}")
-    backend = backend if backend is not None else _http_health(definition["backend_health_url"])
+    backend_url = _backend_health_url_for_group(config, definition["backend_group"])
+    backend = backend if backend is not None else _http_health(backend_url)
     selected = _read_selected_engine()
     capability_path = Path(config["root"]) / "config" / "capabilities.json"
     installed = True
@@ -859,6 +998,15 @@ def engine_health(config: dict, engine: str, api: dict | None = None, backend: d
         elif not model_path.is_file():
             installed = False
             install_error = f"v5-sref モデルが見つかりません: {model_path}"
+    elif definition["backend_group"] in PDD_BACKEND_GROUPS:
+        exe_path = _resolve_v5_path(Path(config["root"]), config.get("v5_pdd_executable"), "speech-cpp-v0.19.0/bin/speech.exe")
+        model_path = _resolve_v5_path(Path(config["root"]), config.get(definition["model_key"]), definition["default_model"])
+        if not exe_path.is_file():
+            installed = False
+            install_error = f"v5-pdd 実行ファイルが見つかりません: {exe_path}"
+        elif not model_path.is_file():
+            installed = False
+            install_error = f"v5-pdd モデルが見つかりません: {model_path}"
     return {
         "installed": installed,
         "error": install_error,
@@ -868,7 +1016,7 @@ def engine_health(config: dict, engine: str, api: dict | None = None, backend: d
         "running": installed and api["running"] and backend["running"],
         "api": api,
         "backend": backend,
-        "endpoint": definition["api_health_url"].rsplit("/", 1)[0],
+        "endpoint": str(api_url).rsplit("/", 1)[0],
         "shared": True,
         "selected": selected == engine,
     }
@@ -884,7 +1032,8 @@ def backend_health(config: dict) -> dict:
 
 def _script_environment(config: dict, engine: str = "standard") -> dict:
     env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
-    backend = "v5_sref" if engine in {"v5_sref", "v5_sref_stable"} else "v3"
+    definition = ENGINE_DEFINITIONS.get(engine)
+    backend = definition["backend_group"] if definition else ("v5_sref" if engine in {"v5_sref", "v5_sref_stable"} else "v3")
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "IRODORI_BACKEND": backend})
     return env
 
@@ -1127,10 +1276,18 @@ def wait_for_engine(config: dict, engine: str, expected: bool, seconds: float) -
 
 
 def _stop_backend_group_unlocked(config: dict, backend_group: str) -> None:
-    script = "stop_speech_v5_sref.ps1" if backend_group == "v5_sref" else "stop_audio_cpp_shared.ps1"
-    health_url = config["v5_sref_backend_health_url"] if backend_group == "v5_sref" else config["backend_health_url"]
+    if backend_group == "v5_sref":
+        script = "stop_speech_v5_sref.ps1"
+        script_engine = "v5_sref"
+    elif backend_group in PDD_BACKEND_GROUPS:
+        script = "stop_speech_v5_pdd.ps1"
+        script_engine = backend_group
+    else:
+        script = "stop_audio_cpp_shared.ps1"
+        script_engine = "standard"
+    health_url = _backend_health_url_for_group(config, backend_group)
     if (config["root"] / script).is_file():
-        run_script(config, script, 30, "v5_sref" if backend_group == "v5_sref" else "standard")
+        run_script(config, script, 30, script_engine)
     _stop_owned_engine_processes(config, "standard", include_api=False, backend_group=backend_group)
     deadline = time.monotonic() + 15
     next_sweep = time.monotonic() + 1.0
@@ -1151,24 +1308,21 @@ def _stop_engine_unlocked(config: dict, engine: str) -> dict:
     before = engine_health(config, engine)
     log_event("engine_stop_requested", engine=engine, api=before["api"]["running"], backend=before["backend"]["running"])
     run_script(config, definition["stop_api_script"], 30, engine)
-    for stop_script in ("stop_audio_cpp_shared.ps1", "stop_speech_v5_sref.ps1"):
+    for stop_script in ("stop_audio_cpp_shared.ps1", "stop_speech_v5_sref.ps1", "stop_speech_v5_pdd.ps1"):
         if (config["root"] / stop_script).is_file():
             run_script(config, stop_script, 30, engine)
     _stop_owned_engine_processes(config, engine, include_api=True, backend_group=None)
     deadline = time.monotonic() + 15
     next_sweep = time.monotonic() + 1.0
-    v3_b = _http_health(config["backend_health_url"])
-    v5_b = _http_health(config["v5_sref_backend_health_url"])
-    api_h = _http_health(config["health_url"])
-    while (api_h["running"] or v3_b["running"] or v5_b["running"]) and time.monotonic() < deadline:
+    backend_urls = [_backend_health_url_for_group(config, grp) for grp in BACKEND_GROUPS]
+    probed = _probe_urls_parallel([config["health_url"], *backend_urls])
+    while (probed.get(config["health_url"], {}).get("running") or any(probed.get(u, {}).get("running") for u in backend_urls)) and time.monotonic() < deadline:
         if time.monotonic() >= next_sweep:
             _stop_owned_engine_processes(config, engine, include_api=True, backend_group=None)
             next_sweep = time.monotonic() + 1.0
         time.sleep(0.25)
-        api_h = _http_health(config["health_url"])
-        v3_b = _http_health(config["backend_health_url"])
-        v5_b = _http_health(config["v5_sref_backend_health_url"])
-    if api_h["running"] or v3_b["running"] or v5_b["running"]:
+        probed = _probe_urls_parallel([config["health_url"], *backend_urls])
+    if probed.get(config["health_url"], {}).get("running") or any(probed.get(u, {}).get("running") for u in backend_urls):
         raise RuntimeError(f"{definition['label']}の停止後もAPIまたはbackendが応答しています。")
     log_event("engine_stopped", engine=engine)
     return {"ok": True, "running": False, "engine": engine, "cancelResult": cancel_result,
@@ -1324,11 +1478,12 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
     _write_selected_engine(requested, request_token)
     definition = ENGINE_DEFINITIONS[requested]
     target_group = definition["backend_group"]
-    other_group = "v5_sref" if target_group == "v3" else "v3"
-    other_health_url = config["v5_sref_backend_health_url"] if other_group == "v5_sref" else config["backend_health_url"]
+    other_groups = [grp for grp in BACKEND_GROUPS if grp != target_group]
+    other_urls = {grp: _backend_health_url_for_group(config, grp) for grp in other_groups}
+    other_probes = _probe_urls_parallel(list(other_urls.values()))
+    running_other_groups = [grp for grp, url in other_urls.items() if other_probes.get(url, {}).get("running")]
     selected = engine_health(config, requested)
-    other_running = _http_health(other_health_url)["running"]
-    if selected["running"] and not other_running:
+    if selected["running"] and not running_other_groups:
         _write_json_file(_engine_intent_path(), {
             "layout": "unified", "state": "ready", "engine": requested,
             "request_token": request_token,
@@ -1339,12 +1494,13 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
                 "running": True, "starting": False, "restarted": False,
                 "requestToken": request_token, "message": f"{definition['label']}は既に稼働中です。"}
 
-    if other_running:
+    if running_other_groups:
         _cancel_async_startup(config, "standard", "backend_group_switch")
-        _stop_backend_group_unlocked(config, other_group)
+        for grp in running_other_groups:
+            _stop_backend_group_unlocked(config, grp)
 
     previous = _async_start_status(config, "standard", selected)
-    if previous.get("state") in {"launching", "running", "launch_complete"} and not other_running:
+    if previous.get("state") in {"launching", "running", "launch_complete"} and not running_other_groups:
         intent = {
             "layout": "unified", "state": "starting", "engine": requested,
             "request_token": request_token,
@@ -1535,16 +1691,16 @@ def _run_engine_transition_worker(config: dict) -> int:
 
 
 def switch_engine_async(config: dict, requested: str, request_token: str = "") -> dict:
-    """Switch engines: zero-restart inside same backend group; exclusive stop+start across v3/v5-sref."""
+    """Switch engines: zero-restart inside same backend group; exclusive stop+start across backend groups."""
     requested = _engine_name(requested)
     request_token = str(request_token or f"native-{os.getpid()}-{time.time_ns()}")
     with _engine_operation_lock():
         _write_selected_engine(requested, request_token)
         target_group = ENGINE_DEFINITIONS[requested]["backend_group"]
-        other_group = "v5_sref" if target_group == "v3" else "v3"
-        other_health_url = config["v5_sref_backend_health_url"] if other_group == "v5_sref" else config["backend_health_url"]
+        other_urls = [_backend_health_url_for_group(config, grp) for grp in BACKEND_GROUPS if grp != target_group]
+        other_probes = _probe_urls_parallel(other_urls)
+        other_running = any(other_probes.get(url, {}).get("running") for url in other_urls)
         selected = engine_health(config, requested)
-        other_running = _http_health(other_health_url)["running"]
         if selected["running"] and not other_running:
             _write_json_file(_engine_intent_path(), {
                 "layout": "unified", "state": "ready", "engine": requested,
@@ -1728,6 +1884,18 @@ def _normalize_sref(value: object) -> str:
     return f"sref:{body}"
 
 
+def _normalize_voice_caption(value: object) -> str:
+    raw = str(value or "")
+    if "\x00" in raw:
+        raise ValueError("Voice Caption に不正な制御文字が含まれています。")
+    cleaned = re.sub(r"[\r\n\t]+", " ", raw).strip()
+    if not cleaned:
+        raise ValueError("Voice Caption を入力してください。")
+    if len(cleaned) > 1000:
+        raise ValueError("Voice Caption は1000文字以内で入力してください。")
+    return cleaned
+
+
 def voice_state(config: dict) -> dict:
     value = _read_voices(config)
     output = []
@@ -1737,6 +1905,10 @@ def voice_state(config: dict) -> dict:
         if item.get("sref"):
             reference = str(item.get("sref") or "")
             voice_type = "sref"
+            file_exists = True
+        elif item.get("voice_caption"):
+            reference = str(item.get("voice_caption") or "")
+            voice_type = "voice_caption"
             file_exists = True
         else:
             reference = item.get("speaker_embedding") or item.get("reference_wav") or item.get("safetensors") or ""
@@ -1798,6 +1970,21 @@ def import_voice(message: dict, config: dict) -> dict:
         _save_voices(config, value)
         api_reload = _reload_api(config)
         return {"ok": True, "message": f"Voice「{name} / {voice_id}」({sref_value})を登録しました。", "voice": record, "apiReload": api_reload}
+    if kind == "voice_caption":
+        caption_value = _normalize_voice_caption(message.get("voice_caption") if "voice_caption" in message else message.get("voiceCaption"))
+        value = _read_voices(config)
+        existing = next((item for item in value["voices"] if isinstance(item, dict) and item.get("id") == voice_id), None)
+        record = {"id": voice_id, "name": name, "managed_by": "irodori-voice-reader", "voice_caption": caption_value}
+        if existing is not None:
+            record["enabled"] = existing.get("enabled", True) is not False
+        if existing is None:
+            value["voices"].append(record)
+        else:
+            existing.clear()
+            existing.update(record)
+        _save_voices(config, value)
+        api_reload = _reload_api(config)
+        return {"ok": True, "message": f"Voice「{name} / {voice_id}」(Voice Caption)を登録しました。", "voice": record, "apiReload": api_reload}
     filename = str(message.get("fileName") or "")
     if kind == "reference_wav" and not filename.lower().endswith(".wav"):
         raise ValueError("Reference WAVには.wavファイルを選択してください。")
@@ -1890,6 +2077,9 @@ def update_voice(message: dict, config: dict) -> dict:
     record["name"] = name
     if "sref" in message and (record.get("sref") is not None or message.get("voiceType") == "sref"):
         record["sref"] = _normalize_sref(message.get("sref"))
+    if ("voice_caption" in message or "voiceCaption" in message) and (record.get("voice_caption") is not None or message.get("voiceType") == "voice_caption"):
+        raw_caption = message.get("voice_caption") if "voice_caption" in message else message.get("voiceCaption")
+        record["voice_caption"] = _normalize_voice_caption(raw_caption)
     if "enabled" in message:
         if not isinstance(message["enabled"], bool):
             raise ValueError("Voiceの有効・無効は真偽値で指定してください。")
@@ -2229,16 +2419,45 @@ def handle(message: dict, config: dict) -> dict:
     if command == "status":
         selected = _read_selected_engine()
         requested = _engine_name(message.get("engine") or selected)
-        v3_backend = _http_health(config["backend_health_url"])
-        v5_backend = _http_health(config["v5_sref_backend_health_url"])
-        api_v3 = _http_health(f"{config['health_url']}?engine=standard")
-        api_v5 = _http_health(f"{config['health_url']}?engine=v5_sref")
+        group_urls = {grp: _backend_health_url_for_group(config, grp) for grp in BACKEND_GROUPS}
+        probe_targets = list(group_urls.values())
+        api_base_url = config["health_url"]
+        probe_targets.append(f"{api_base_url}?engine={requested}")
+        if selected != requested:
+            probe_targets.append(f"{api_base_url}?engine={selected}")
+        probed = _probe_urls_parallel(probe_targets)
+        backend_by_group = {grp: probed.get(url, {"running": False, "health": None}) for grp, url in group_urls.items()}
+        api_any_running = (
+            probed.get(f"{api_base_url}?engine={requested}", {}).get("running")
+            or probed.get(f"{api_base_url}?engine={selected}", {}).get("running")
+            or any(
+                (probed.get(f"{api_base_url}?engine={requested}", {}).get("health") is not None)
+                or (probed.get(f"{api_base_url}?engine={selected}", {}).get("health") is not None)
+                for _ in (0,)
+            )
+        )
+        api_by_group = {}
+        extra_api_urls = []
+        for grp in BACKEND_GROUPS:
+            if grp == ENGINE_DEFINITIONS[requested]["backend_group"]:
+                api_by_group[grp] = probed[f"{api_base_url}?engine={requested}"]
+            elif grp == ENGINE_DEFINITIONS[selected]["backend_group"]:
+                api_by_group[grp] = probed[f"{api_base_url}?engine={selected}"]
+            elif backend_by_group[grp]["running"] and api_any_running:
+                rep_engine = next(name for name, dfn in ENGINE_DEFINITIONS.items() if dfn["backend_group"] == grp)
+                extra_api_urls.append((grp, f"{api_base_url}?engine={rep_engine}"))
+            else:
+                api_by_group[grp] = {"running": False, "health": None}
+        if extra_api_urls:
+            extra_probed = _probe_urls_parallel([u for _, u in extra_api_urls])
+            for grp, url in extra_api_urls:
+                api_by_group[grp] = extra_probed.get(url, {"running": False, "health": None})
         engines = {
             name: engine_health(
                 config,
                 name,
-                api_v5 if ENGINE_DEFINITIONS[name]["backend_group"] == "v5_sref" else api_v3,
-                v5_backend if ENGINE_DEFINITIONS[name]["backend_group"] == "v5_sref" else v3_backend,
+                api_by_group[ENGINE_DEFINITIONS[name]["backend_group"]],
+                backend_by_group[ENGINE_DEFINITIONS[name]["backend_group"]],
             )
             for name in ENGINE_DEFINITIONS
         }
@@ -2265,12 +2484,8 @@ def handle(message: dict, config: dict) -> dict:
             intent_error = unified_intent.get("error") or "Irodori APIの起動に失敗しました。"
         if engines[selected]["running"]:
             current = selected
-        elif engines["standard"]["running"]:
-            current = "standard"
-        elif engines["v5_sref"]["running"]:
-            current = "v5_sref"
         else:
-            current = "none"
+            current = next((name for name in ENGINE_DEFINITIONS if engines[name]["running"]), "none")
         worker = _read_json_file(_engine_worker_state_path()) or {}
         worker_alive, worker_exit_code = _process_status(worker.get("pid")) if worker else (False, None)
         requested_engine = unified_intent.get("engine") if transition_active else None

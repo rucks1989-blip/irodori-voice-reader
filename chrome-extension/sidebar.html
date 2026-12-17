@@ -28,8 +28,18 @@
           <fieldset class="engine-picker"><legend>生成エンジン</legend>
             <label><input type="radio" name="engineFamily" value="v3">v3</label>
             <label><input type="radio" name="engineFamily" value="v5_sref">v5-sref</label>
+            <label><input type="radio" name="engineFamily" value="v5_pdd4">v5-pdd4</label>
+            <label><input type="radio" name="engineFamily" value="v5_pdd2">v5-pdd2</label>
           </fieldset>
-          <label class="check"><input id="voiceStableMode" type="checkbox"> 声質安定モード（再起動なしで切替）</label>
+          <div id="voiceStableSubControl" class="engine-subcontrol">
+            <label class="check"><input id="voiceStableMode" type="checkbox"> 声質安定モード（再起動なしで切替）</label>
+          </div>
+          <div id="pddDeviceSubControl" class="engine-subcontrol" hidden>
+            <fieldset class="pdd-device-picker"><legend>実行デバイス</legend>
+              <label><input type="radio" name="pddDevice" value="gpu" checked>GPU</label>
+              <label><input type="radio" name="pddDevice" value="cpu">CPU</label>
+            </fieldset>
+          </div>
         </div>
         <label><input type="radio" name="apiMode" value="custom">既存のIrodori-TTS APIを使用</label>
         <div id="customApiControls" class="api-mode-children">
@@ -40,6 +50,7 @@
       </fieldset>
       <div class="button-row three"><button id="apiStart" class="accent">▶ API起動</button><button id="apiStop">■ API停止</button><button id="apiRefresh">↻ 状態更新</button></div>
       <div class="button-row two"><small id="standardHealth">v3: 確認前</small><small id="stableHealth">v5-sref: 確認前</small></div>
+      <div class="button-row two"><small id="pdd4Health">v5-pdd4: 確認前</small><small id="pdd2Health">v5-pdd2: 確認前</small></div>
       <label class="check"><input id="timingDebug" type="checkbox"> 計測ログを有効にする</label>
       <div class="button-row two"><span id="timingLogStatus" class="hint">計測ログ: 未開始</span><button id="openTimingLogFolder" class="voice-manage" type="button">計測ログフォルダーを開く</button></div>
       <p id="apiGuide" class="guide"></p>

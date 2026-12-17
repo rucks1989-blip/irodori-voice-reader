@@ -136,6 +136,22 @@ class PlannerBoundaryTests(unittest.TestCase):
         hard = "あ" * 80
         self.assertEqual(len(build_plan(hard, profile, ROOT)[0]["text"]), 50)
 
+    def test_v5_pdd_cpu_uses_80_char_default_and_gpu_uses_240(self):
+        engine = KurisuVoice(ROOT, default_profile(), None)
+        cpu_profile = engine._split_profile("テスト", {"enabled": True, "strategy": "v5_pdd_cpu"})
+        gpu_profile = engine._split_profile("テスト", {"enabled": True, "strategy": "v5_pdd"})
+        self.assertEqual(cpu_profile["split_strategy"], "v5_pdd")
+        self.assertEqual(cpu_profile["target_chars"], 80)
+        self.assertEqual(gpu_profile["split_strategy"], "v5_pdd")
+        self.assertEqual(gpu_profile["target_chars"], 240)
+
+        long_text = "あ" * 60 + "。" + "い" * 60 + "。" + "う" * 60 + "。"
+        cpu_plan = engine.plan(long_text, {"enabled": True, "strategy": "v5_pdd_cpu"})
+        gpu_plan = engine.plan(long_text, {"enabled": True, "strategy": "v5_pdd"})
+        self.assertGreaterEqual(len(cpu_plan), 3)
+        self.assertTrue(all(len(c["text"]) <= 80 for c in cpu_plan))
+        self.assertEqual(len(gpu_plan), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

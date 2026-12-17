@@ -2,7 +2,10 @@ import json
 import re
 from pathlib import Path
 
-from .backends.speech_cpp import normalize_sref_expression
+from .backends.speech_cpp import normalize_sref_expression, normalize_voice_caption
+
+V5_SREF_ENGINES = {"v5_sref", "v5_sref_stable"}
+V5_PDD_ENGINES = {"v5_pdd4_gpu", "v5_pdd4_cpu", "v5_pdd2_gpu", "v5_pdd2_cpu"}
 
 
 def _slug(value):
@@ -57,6 +60,24 @@ class VoiceRegistry:
             "source": source,
         }
 
+    def _add_voice_caption(self, voice_id, name, caption_value, source="config"):
+        try:
+            normalized = normalize_voice_caption(caption_value)
+        except ValueError:
+            return
+        voice_id = _slug(voice_id)
+        if not voice_id or voice_id in self._voices:
+            return
+        self._voices[voice_id] = {
+            "id": voice_id,
+            "name": str(name or voice_id),
+            "type": "voice_caption",
+            "reference": normalized,
+            "voice_caption": normalized,
+            "path": "",
+            "source": source,
+        }
+
     def reload(self):
         self._voices = {}
         try:
@@ -72,6 +93,8 @@ class VoiceRegistry:
                 continue
             if item.get("sref"):
                 self._add_sref(item.get("id"), item.get("name"), item["sref"], "config")
+            elif item.get("voice_caption"):
+                self._add_voice_caption(item.get("id"), item.get("name"), item["voice_caption"], "config")
             elif item.get("speaker_embedding"):
                 self._add(item.get("id"), item.get("name"), "speaker_embedding", item["speaker_embedding"], "config")
             elif item.get("reference_wav"):
@@ -99,7 +122,11 @@ class VoiceRegistry:
         if kind == "sref":
             if engine_name is None:
                 return True
-            return engine_name in {"v5_sref", "v5_sref_stable"}
+            return engine_name in V5_SREF_ENGINES
+        if kind == "voice_caption":
+            if engine_name is None:
+                return True
+            return engine_name in V5_PDD_ENGINES
         return True
 
     def list(self, engine_name=None):
@@ -113,6 +140,9 @@ class VoiceRegistry:
             if item["type"] == "sref":
                 entry["fileExists"] = True
                 entry["engine_only"] = "v5_sref"
+            elif item["type"] == "voice_caption":
+                entry["fileExists"] = True
+                entry["engine_only"] = "v5_pdd"
             items.append(entry)
         return items
 

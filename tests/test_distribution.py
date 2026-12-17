@@ -83,9 +83,25 @@ class DistributionTests(unittest.TestCase):
         self.assertIn(".venv", host)
 
     def test_model_is_pinned(self):
-        model = json.loads((ROOT / "distribution.json").read_text(encoding="utf8"))["model"]
+        dist = json.loads((ROOT / "distribution.json").read_text(encoding="utf8"))
+        model = dist["model"]
         self.assertRegex(model["url"], r"/resolve/[a-f0-9]{40}/")
         self.assertRegex(model["sha256"], r"^[a-f0-9]{64}$")
+        pdd_models = dist["pddModels"]
+        for key in ("pdd4", "pdd2"):
+            spec = pdd_models[key]
+            self.assertRegex(spec["url"], r"/resolve/[a-f0-9]{40}/")
+            self.assertRegex(spec["sha256"], r"^[a-f0-9]{64}$")
+            self.assertGreater(spec["bytes"], 0)
+        pdd_bin = next((a for a in dist["assets"] if a.get("role") == "pdd"), None)
+        self.assertIsNotNone(pdd_bin)
+        self.assertEqual(pdd_bin["name"], "speech-0.19.0-windows-x64-vulkan.zip")
+        self.assertRegex(pdd_bin["sha256"], r"^[a-f0-9]{64}$")
+        xpi = next((a for a in dist["assets"] if a.get("role") == "signed-install"), None)
+        self.assertIsNotNone(xpi)
+        self.assertEqual(xpi["name"], "IrodoriVoiceReader-Firefox-1.2.33-signed.xpi")
+        self.assertEqual(xpi["version"], "1.2.33")
+        self.assertRegex(xpi["sha256"], r"^[a-f0-9]{64}$")
 
     def test_all_recorded_stable_patch_sources_are_packaged(self):
         provenance = json.loads((ROOT / "provenance.json").read_text(encoding="utf8"))["importedFiles"]

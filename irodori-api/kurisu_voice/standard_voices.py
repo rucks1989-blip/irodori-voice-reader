@@ -73,7 +73,7 @@ class StandardVoiceRegistry(VoiceRegistry):
         return [
             {
                 **item,
-                "fileExists": True if item.get("type") == "sref" else Path(self._voices[item["id"]]["path"]).is_file(),
+                "fileExists": True if item.get("type") in ("sref", "voice_caption") else Path(self._voices[item["id"]]["path"]).is_file(),
             }
             for item in values
         ]
@@ -86,7 +86,7 @@ class StandardVoiceRegistry(VoiceRegistry):
                 raise ValueError("\n".join(self.source_errors))
             raise KeyError(f"voiceが見つかりません: {key}")
         voice = self._voices[key]
-        if voice.get("type") == "sref":
+        if voice.get("type") in ("sref", "voice_caption"):
             return dict(voice)
         if not Path(voice["path"]).is_file():
             kind = "Speaker Embedding" if voice["type"] == "speaker_embedding" else "参照WAV"

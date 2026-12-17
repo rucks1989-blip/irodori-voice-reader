@@ -56,6 +56,43 @@ class VoiceRegistryTests(unittest.TestCase):
             self.assertFalse(v3_list["seed1"]["tts_supported"])
             self.assertEqual(v5_list["blend1"]["reference"], "sref:100:0.5,200:0.5?t=0.7")
 
+    def test_all_8_engines_tts_supported_matrix(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "voice_refs").mkdir()
+            (root / "voice_refs" / "w1.wav").write_bytes(b"RIFF")
+            (root / "irodori_embed_profiles").mkdir()
+            (root / "irodori_embed_profiles" / "e1.speaker.safetensors").write_bytes(b"emb")
+            (root / "plain.safetensors").write_bytes(b"plain")
+            config = root / "config" / "voices.json"
+            config.parent.mkdir()
+            config.write_text(json.dumps({
+                "version": 1,
+                "voices": [
+                    {"id": "s1", "name": "S1", "sref": "sref:12345"},
+                    {"id": "c1", "name": "C1", "voice_caption": "落ち着いた女性"},
+                    {"id": "p1", "name": "P1", "safetensors": "plain.safetensors"},
+                ],
+            }), encoding="utf-8")
+
+            engines = (
+                "standard", "voice_stable",
+                "v5_sref", "v5_sref_stable",
+                "v5_pdd4_gpu", "v5_pdd4_cpu",
+                "v5_pdd2_gpu", "v5_pdd2_cpu",
+            )
+            pdd_engines = {"v5_pdd4_gpu", "v5_pdd4_cpu", "v5_pdd2_gpu", "v5_pdd2_cpu"}
+            sref_engines = {"v5_sref", "v5_sref_stable"}
+            for engine in engines:
+                items = {v["id"]: v for v in StandardVoiceRegistry(root, config).list(engine_name=engine)}
+                self.assertTrue(items["w1"]["tts_supported"], engine)
+                self.assertTrue(items["e1"]["tts_supported"], engine)
+                self.assertEqual(items["s1"]["tts_supported"], engine in sref_engines, engine)
+                self.assertEqual(items["c1"]["tts_supported"], engine in pdd_engines, engine)
+                self.assertFalse(items["p1"]["tts_supported"], engine)
+                self.assertTrue(items["c1"]["fileExists"], engine)
+                self.assertEqual(items["c1"]["engine_only"], "v5_pdd", engine)
+
 
 if __name__ == "__main__":
     unittest.main()

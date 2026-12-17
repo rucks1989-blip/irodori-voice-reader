@@ -135,16 +135,322 @@ const { fixture } = require("./test_chrome_chatgpt_watcher.js");
   assert.equal(gemEnqueued.length, 1, "プロンプトを送信 click + prefixed user-query + Gem route transition must enqueue");
   assert.equal(gemEnqueued[0].answer.conversationId, "chat999");
 
-  // Unrelated user text must still NOT match pending prompt
-  gemEditor.value = "正しい質問";
-  gemHandlers.get("click")({ isTrusted: true, target: sendBtn });
-  await gemTick(5);
-  gemUsers.push(gemNode("gu2", "まったく無関係な入力", 3));
-  gemAnswers.push(gemNode("ga2", "読んではいけない回答", 4));
-  gemMutation();
-  await gemTick(30);
-  assert.equal(gemEnqueued.length, 1, "unrelated user turn text must still be ignored");
-  gemCtrl.stop();
+  // v1.2.32 regressions: answer-first tracking, send capture hardening, storage.onChanged preservation, regenerate, and guards
+  const storageListeners = [];
+  const gemEvents = [];
+  const fEnqueued = [];
+  const fUsers = [];
+  const fAnswers = [];
+  const fTimers = new Map();
+  const fHandlers = new Map();
+  let fNow = 0, fNext = 0, fMutation;
+  let fStopButtons = [];
+  const fPath = { pathname: "/app/rootfix" };
+  const fNode = (id, text, order) => ({
+    id, text, order, isConnected: true,
+    contains: () => false,
+    compareDocumentPosition: (other) => (order < other.order ? 4 : 2)
+  });
+  const fAdapter = {
+    name: "gemini",
+    enabledKey: "geminiEnabled",
+    userMessages: () => fUsers,
+    candidates: () => fAnswers,
+    messageId: (n) => n.id,
+    userText: (n) => n.text,
+    text: (n) => n.text,
+    streaming: (n) => Boolean(n.streaming),
+    streamingReason: (n) => (n.streaming ? "stop_button" : ""),
+    conversationId: () => fPath.pathname.match(/\/app\/([^/]+)/)?.[1] || ""
+  };
+  const fEditor = {
+    value: "", innerText: "", textContent: "", isConnected: true,
+    matches: (s) => s.includes("rich-textarea"),
+    closest(s) { return this.matches(s) ? this : null; },
+    querySelector: () => null
+  };
+  const fSendIconBtn = {
+    disabled: false,
+    getAttribute: (k) => (k === "aria-label" ? "プロンプトを送信 (Enter)" : ""),
+    matches: () => false,
+    querySelector: (s) => (s.includes('fonticon="send"') ? {} : null),
+    closest(s) { return s.includes("button") ? this : (s.includes("rich-textarea") ? fEditor : null); }
+  };
+  const fTextTargetInsideBtn = { nodeType: 3, parentElement: fSendIconBtn };
+  const fRegenBtn = {
+    disabled: false,
+    getAttribute: (k) => (k === "aria-label" ? "回答を再生成" : ""),
+    matches: (s) => s.includes("再生成"),
+    querySelector: () => null,
+    closest(s) { return s.includes("button") ? this : null; }
+  };
+  const fWin = {
+    location: fPath,
+    setTimeout: (fn, ms) => { fTimers.set(++fNext, { at: fNow + ms, fn }); return fNext; },
+    clearTimeout: (id) => fTimers.delete(id),
+    setInterval: () => 0, clearInterval() {},
+    addEventListener() {}, removeEventListener() {},
+    MutationObserver: class { constructor(fn) { fMutation = fn; } observe() {} disconnect() {} }
+  };
+  const fDoc = {
+    documentElement: {},
+    querySelectorAll: (s) => (s && s.includes("Stop") ? fStopButtons : [fEditor]),
+    addEventListener: (t, fn) => fHandlers.set(t, fn),
+    removeEventListener() {}
+  };
+  const fCtx = vm.createContext({ Date: class extends Date { static now() { return fNow; } }, console: { info() {}, warn() {} } });
+  vm.runInContext(fs.readFileSync(require.resolve("../chrome-extension/chatgpt-watcher.js"), "utf8"), fCtx);
+  const fCtrl = fCtx.IvrChatgptWatcher.start({
+    doc: fDoc, win: fWin,
+    api: {
+      storage: {
+        local: { get: async (d) => ({ ...d, geminiEnabled: true, timingDebug: true }), set: async () => {} },
+        onChanged: { addListener(fn) { storageListeners.push(fn); }, removeListener() {} }
+      }
+    },
+    getAdapter: () => fAdapter,
+    hash: async (t) => `h:${t}`,
+    toast() {},
+    request: async (type, payload) => {
+      if (type === "enqueue") { fEnqueued.push(payload); return { queued: true }; }
+      if (type === "timing-log-event") gemEvents.push(payload.event);
+    },
+    baselineQuietMs: 20, scanMs: 1, settleMs: 10
+  });
+  const fTick = async (ms) => {
+    for (let i = 0; i < 12; i++) await Promise.resolve();
+    const end = fNow + ms;
+    while (true) {
+      const entry = [...fTimers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!entry) break;
+      const [id, task] = entry; fNow = task.at; fTimers.delete(id); await task.fn();
+      for (let i = 0; i < 12; i++) await Promise.resolve();
+    }
+    fNow = end;
+  };
+  await fTick(30);
 
-  console.log("Chrome Gemini watcher: explicit sends, lazy history, rerender, same-text new turns, multiline, completion, Gem transition and click labels passed");
+  // Case 1: user-query text mismatch (e.g. attachment noise) must STILL enqueue new model-response
+  fEditor.value = "";
+  fEditor.innerText = "正しい質問";
+  fHandlers.get("keydown")({ isTrusted: true, key: "Enter", target: fEditor });
+  await fTick(5);
+  fUsers.push(fNode("gu2", "添付ファイル.pdf\nまったく違う表示", 3));
+  fAnswers.push(fNode("ga2", "添付付き質問への新回答です。", 4));
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, 1, "answer-first Gemini must enqueue new model-response regardless of user-query text");
+
+  // Case 2: scroll-loaded history prepended while idle must NOT enqueue
+  fUsers.unshift(fNode("hist-u0", "スクロール復元質問", 1));
+  fAnswers.unshift(fNode("hist-a0", "スクロール復元回答", 2));
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, 1, "scroll-prepended history must never enqueue");
+
+  // Case 3 & 4: pointerdown + click disabled + Text node + mid-wait unrelated storage.onChanged must preserve pending and enqueue
+  fNow += 3000;
+  fEditor.value = "";
+  fEditor.innerText = "クリック送信質問";
+  fSendIconBtn.disabled = false;
+  fHandlers.get("pointerdown")({ isTrusted: true, button: 0, target: fTextTargetInsideBtn });
+  fSendIconBtn.disabled = true; // simulate Gemini disabling button before click fires
+  fHandlers.get("click")({ isTrusted: true, button: 0, target: fTextTargetInsideBtn });
+  await fTick(5);
+  // Fire unrelated / same-value storage.onChanged mid-flight
+  for (const listener of storageListeners) {
+    listener({
+      geminiEnabled: { oldValue: true, newValue: true },
+      readCodeBlocks: { oldValue: false, newValue: true }
+    }, "local");
+  }
+  await fTick(5);
+  fUsers.push(fNode("gu3", "別文言", 5));
+  fAnswers.push(fNode("ga3", "設定変更をまたいだ回答です。", 6));
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, 2, "pointerdown + Text node + same-value storage.onChanged must still enqueue");
+
+  // Case 5: Regenerate button reuses answer node/ID and enqueues updated text
+  fNow += 3000;
+  fHandlers.get("click")({ isTrusted: true, target: fRegenBtn });
+  await fTick(5);
+  fAnswers.at(-1).streaming = true;
+  fMutation();
+  await fTick(10);
+  fAnswers.at(-1).text = "再生成された新しい回答です。";
+  fAnswers.at(-1).streaming = false;
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, 3, "regenerate must enqueue updated answer on same turn");
+
+  // Case 6: Next-turn guard waits when lastUser is after latest answer, and timeout persists last_phase/last_reason
+  fNow += 3000;
+  fEditor.innerText = "タイムアウト質問";
+  fHandlers.get("keydown")({ isTrusted: true, key: "Enter", target: fEditor });
+  await fTick(5);
+  fUsers.push(fNode("gu4", "タイムアウト質問", 7));
+  fMutation();
+  await fTick(10);
+  assert.ok(gemEvents.some((e) => e.event === "gemini_watcher_diag" && e.phase === "waiting_answer" && e.reason === "waiting_answer_after_latest_user"));
+  fNow += 5 * 60 * 1000 + 100;
+  fMutation();
+  await fTick(10);
+  const timeoutEv = gemEvents.find((e) => e.event === "gemini_detection_timeout");
+  assert.ok(timeoutEv, "timeout event recorded");
+  assert.equal(timeoutEv.last_phase, "waiting_answer");
+  assert.equal(timeoutEv.last_reason, "waiting_answer_after_latest_user");
+
+  // Case 7 (v1.2.33): Suggestion chip / 3-choice button outside composer -> new streaming model-response -> enqueues once
+  fNow += 3000;
+  fAnswers.push(fNode("ga4-base", "選択肢提示の小説パートです。\n1. 遺跡の奥へ進む\n2. 引き返す", 8));
+  fMutation();
+  await fTick(10);
+  const chipBtn = {
+    disabled: false,
+    innerText: "1. 遺跡の奥へ進む",
+    textContent: "1. 遺跡の奥へ進む",
+    getAttribute: () => "",
+    matches: () => false,
+    querySelector: () => null,
+    closest(s) { return s.includes("button") ? this : null; }
+  };
+  const prevLen7 = fEnqueued.length;
+  const prevArmed7 = gemEvents.filter((e) => e.event === "gemini_live_generation_armed").length;
+  fHandlers.get("pointerdown")({ isTrusted: true, button: 0, target: chipBtn });
+  fHandlers.get("click")({ isTrusted: true, button: 0, target: chipBtn });
+  await fTick(5);
+  fUsers.push(fNode("gu5", "1. 遺跡の奥へ進む", 9));
+  const chipAnswer = fNode("ga5", "遺跡の奥から足音が聞こえてきました。", 10);
+  chipAnswer.streaming = true;
+  fAnswers.push(chipAnswer);
+  fMutation();
+  await fTick(5);
+  assert.equal(gemEvents.filter((e) => e.event === "gemini_live_generation_armed").length, prevArmed7 + 1, "chip click must arm live generation");
+  assert.equal(fEnqueued.length, prevLen7, "must wait while chip answer is still streaming");
+  chipAnswer.text = "遺跡の奥からかすかな灯りと足音が近づいてきました。";
+  chipAnswer.streaming = false;
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, prevLen7 + 1, "completed chip response must enqueue once");
+  assert.equal(fEnqueued.at(-1).text, chipAnswer.text);
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, prevLen7 + 1, "chip response must not enqueue twice");
+
+  // Case 8 (v1.2.33): Suggestion chip where Stop button appears BEFORE new model-response is inserted
+  fNow += 3000;
+  fHandlers.get("click")({ isTrusted: true, button: 0, target: chipBtn });
+  await fTick(5);
+  const stopBtn = {
+    disabled: false,
+    isConnected: true,
+    getAttribute: (k) => (k === "aria-label" ? "回答を停止" : ""),
+    matches: (s) => s.includes("Stop"),
+    querySelector: () => null,
+    closest: () => null
+  };
+  fStopButtons = [stopBtn];
+  fMutation();
+  await fTick(10);
+  assert.equal(fEnqueued.length, prevLen7 + 1, "visible stop button must not lock previous completed answer");
+  fUsers.push(fNode("gu6", "2. 引き返す", 11));
+  const chipAnswer2 = fNode("ga6", "引き返した先で新しい仲間と出会いました。", 12);
+  chipAnswer2.streaming = true;
+  fAnswers.push(chipAnswer2);
+  fMutation();
+  await fTick(10);
+  fStopButtons = [];
+  chipAnswer2.streaming = false;
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, prevLen7 + 2, "must lock and enqueue new answer when Stop button started early");
+  assert.equal(fEnqueued.at(-1).text, chipAnswer2.text);
+
+  // Case 9 (v1.2.33): Angular Material role="menuitem" with textContent="再試行" (no aria-label, outside composer)
+  fNow += 3000;
+  const retryMenuItem = {
+    disabled: false,
+    innerText: "再試行",
+    textContent: "再試行",
+    getAttribute: () => "",
+    matches: () => false,
+    querySelector: () => null,
+    closest(s) { return s.includes('[role="menuitem"]') ? this : null; }
+  };
+  fHandlers.get("click")({ isTrusted: true, button: 0, target: retryMenuItem });
+  await fTick(5);
+  fAnswers.at(-1).streaming = true;
+  fMutation();
+  await fTick(10);
+  fAnswers.at(-1).text = "再試行メニューから生成された回答です。";
+  fAnswers.at(-1).streaming = false;
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, prevLen7 + 3, "role=menuitem retry must enqueue updated answer");
+  assert.equal(fEnqueued.at(-1).text, "再試行メニューから生成された回答です。");
+
+  // Case 10 (v1.2.33): Prompt edit <textarea> Enter and 「更新」 button inside <user-query>
+  fNow += 3000;
+  const editTextarea = {
+    value: "編集後のプロンプト",
+    isConnected: true,
+    matches: (s) => s.includes("user-query textarea"),
+    closest(s) { return this.matches(s) ? this : null; },
+    querySelector: () => null
+  };
+  fHandlers.get("keydown")({ isTrusted: true, key: "Enter", target: editTextarea });
+  await fTick(5);
+  fAnswers.at(-1).streaming = true;
+  fMutation();
+  await fTick(10);
+  fAnswers.push(fNode("ga7", "プロンプト編集後のEnterで生成された回答です。", 14));
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, prevLen7 + 4, "user-query edit textarea Enter must enqueue");
+
+  fNow += 3000;
+  const updateBtn = {
+    disabled: false,
+    innerText: "更新",
+    textContent: "更新",
+    getAttribute: () => "",
+    matches: () => false,
+    querySelector: () => null,
+    closest(s) {
+      if (s.includes("button")) return this;
+      if (s.includes("user-query")) return {};
+      return null;
+    }
+  };
+  fHandlers.get("click")({ isTrusted: true, button: 0, target: updateBtn });
+  await fTick(5);
+  fAnswers.at(-1).streaming = true;
+  fMutation();
+  await fTick(10);
+  fAnswers.at(-1).text = "更新ボタンから再生成された回答です。";
+  fAnswers.at(-1).streaming = false;
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, prevLen7 + 5, "user-query update button must enqueue updated answer");
+
+  // Case 11 (v1.2.33): Room switch clears lastTrustedInteractionAt; streaming history in new room must NOT arm
+  fNow += 3000;
+  fHandlers.get("click")({ isTrusted: true, button: 0, target: chipBtn }); // click sidebar/room nav
+  fPath.pathname = "/app/novelroom";
+  fUsers.splice(0, fUsers.length, fNode("nu1", "過去プロンプト", 1));
+  const roomStreamingHistory = fNode("na1", "読込直後の古い回答", 2);
+  roomStreamingHistory.streaming = true;
+  fMutation();
+  await fTick(30);
+  fAnswers.splice(0, fAnswers.length, roomStreamingHistory);
+  fMutation();
+  await fTick(10);
+  roomStreamingHistory.streaming = false;
+  fMutation();
+  await fTick(30);
+  assert.equal(fEnqueued.length, prevLen7 + 5, "room switch must clear lastTrustedInteractionAt and ignore lazy history");
+  fCtrl.stop();
+
+  console.log("Chrome Gemini watcher: answer-first tracking, pointerdown/Text node, storage guard, regenerate, suggestion chips, menuitem/edit update, and room-switch guards passed");
 })().catch(error => { console.error(error); process.exitCode = 1; });

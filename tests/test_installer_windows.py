@@ -141,21 +141,17 @@ class InstallerWindowsTests(unittest.TestCase):
             $SourceRoot=(Get-Location).Path
             $manifest=Get-Content './distribution.json' -Raw -Encoding UTF8 | ConvertFrom-Json
             $InstallRoot='""" + escaped + """'
-            # This is a path/guide unit test, not a Mozilla trust test. Keep it
-            # independent of ignored release binaries absent from Git clones.
-            $fixture=Join-Path $InstallRoot 'guide-fixture.xpi'
-            [IO.File]::WriteAllText($fixture,'guide test fixture, not a signed extension',$Utf8)
-            $signedSpec=@($manifest.assets | Where-Object {(Get-DownloadProperty $_ 'role') -eq 'signed-install'})[0]
-            $signedSpec.sha256=(Get-FileHash $fixture).Hash
-            $signedSpec.bytes=(Get-Item $fixture).Length
-            function Get-Asset($Asset){return $fixture}
+            # Direct-link flow: no local XPI file and Get-Asset must NOT be called.
+            $calledGetAsset = $false
+            function Get-Asset($Asset){$script:calledGetAsset=$true;throw 'Get-Asset must not run for Firefox XPI'}
             $Unattended=$true;$NoOpenGuide=$true;$stableInstalled=$false
-            $FirefoxXpiSigned=$false;$FirefoxXpiPath=''
+            $FirefoxXpiSigned=$false;$FirefoxXpiPath='';$FirefoxXpiUrl='';$FirefoxReleaseUrl=''
             foreach($Browsers in @('chrome','firefox','both')){
                 if($Browsers -ne 'chrome'){Set-FirefoxPackage}
                 Write-Guide $false
                 Copy-Item (Join-Path $InstallRoot 'docs/finish.html') (Join-Path $InstallRoot ($Browsers+'.html'))
             }
+            if($calledGetAsset){throw 'Get-Asset was unexpectedly called'}
             """)
             self.assertEqual(code, 0, out + err)
             for browser in ('chrome', 'firefox', 'both'):
@@ -163,8 +159,14 @@ class InstallerWindowsTests(unittest.TestCase):
                 self.assertEqual('<h2>Chrome</h2>' in html, browser != 'firefox')
                 self.assertEqual('about:addons' in html, browser != 'chrome')
                 self.assertIn('声質安定版追加する.bat', html)
+                self.assertIn('Irodori v5-pdd4 / v5-pdd2 の使い方', html)
+                self.assertIn('Voice Caption', html)
+                self.assertIn('Gemini', html)
                 if browser != 'chrome':
-                    self.assertIn('IrodoriVoiceReader-Firefox-1.2.27-signed.xpi', html)
+                    self.assertIn('https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v1.2.33/IrodoriVoiceReader-Firefox-1.2.33-signed.xpi', html)
+                    self.assertIn('https://github.com/rucks1989-blip/irodori-voice-reader/releases/latest', html)
+                    self.assertIn('ドラッグ＆ドロップ', html)
+                    self.assertIn('XPIのURLをコピー', html)
                     self.assertNotIn('未署名', html)
 
     def test_isolated_identity_and_endpoint_configuration(self):
@@ -232,6 +234,56 @@ class InstallerWindowsTests(unittest.TestCase):
         """)
         self.assertEqual(code, 0, out + err)
         self.assertIn("ownership verified", out)
+
+    def test_setup_dialog_supports_gentle_info_and_pdd_selection(self):
+        dialog_cs = (ROOT / "scripts/setup-dialog.cs").read_text(encoding="utf8")
+        self.assertIn('request["kind"]=="info"', dialog_cs)
+        self.assertIn("MessageBoxIcon.Information", dialog_cs)
+        self.assertIn('request["kind"]=="pdd"', dialog_cs)
+        setup_ps1 = (ROOT / "scripts/setup.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("Show-SetupDialog 'info' $gpuMessage", setup_ps1)
+        self.assertNotIn("Show-SetupDialog 'notice' $gpuMessage", setup_ps1)
+        with tempfile.TemporaryDirectory() as folder:
+            exe = Path(folder) / "SetupDialogTest.exe"
+            escaped_exe = str(exe).replace("'", "''")
+            code, out, err = ps(f"Add-Type -Path './scripts/setup-dialog.cs' -ReferencedAssemblies @('System.Windows.Forms','System.Drawing','System.Web.Extensions') -OutputAssembly '{escaped_exe}' -OutputType WindowsApplication; Write-Output 'compiled'")
+            self.assertEqual(code, 0, out + err)
+            self.assertTrue(exe.is_file())
+
+    def test_pdd_configuration_writes_runtime_and_pdd_config_safely(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as folder:
+            api_dir = Path(folder) / "irodori-api"
+            shutil.copytree(ROOT / "irodori-api/config", api_dir / "config")
+            (api_dir / "config/runtime.json").write_text(json.dumps({
+                "audio_cpp_shared_executable": "audio-cpp/bin/audiocpp_server.exe",
+                "audio_cpp_shared_port": 18091
+            }), encoding="utf8")
+            escaped = str(api_dir).replace("'", "''")
+            code, out, err = ps(f"""
+            . './scripts/common.ps1'
+            $ast=[System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path './scripts/setup.ps1'),[ref]$null,[ref]$null)
+            foreach($name in @('Set-DefaultProperty','Write-PddConfiguration','Find-PddBackendAsset')){{
+                $fn=$ast.Find({{param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name}},$true)
+                Invoke-Expression $fn.Extent.Text
+            }}
+            $manifest=Get-Content './distribution.json' -Raw -Encoding UTF8 | ConvertFrom-Json
+            $asset=Find-PddBackendAsset
+            if(-not $asset -or $asset.name -ne 'speech-0.19.0-windows-x64-vulkan.zip'){{throw 'Missing PDD backend asset'}}
+            $res=Write-PddConfiguration '{escaped}' 18093 $true $true
+            $res | ConvertTo-Json -Compress
+            """)
+            self.assertEqual(code, 0, out + err)
+            rt = json.loads((api_dir / "config/runtime.json").read_text(encoding="utf8"))
+            self.assertEqual(rt["audio_cpp_shared_port"], 18091)
+            self.assertEqual(rt["v5_pdd_executable"], "speech-cpp-v0.19.0\\bin\\speech.exe")
+            self.assertEqual(rt["v5_pdd_codec_decoder"], "auto")
+            self.assertEqual(rt["v5_pdd4_gpu_port"], 18093)
+            self.assertEqual(rt["v5_pdd2_cpu_port"], 18096)
+            cfg = json.loads((api_dir / "config/config.v5_pdd.json").read_text(encoding="utf8"))
+            self.assertEqual(cfg["irodori_v5_pdd_codec_decoder"], "auto")
+            self.assertEqual(cfg["irodori_v5_pdd4_gpu_api_url"], "http://127.0.0.1:18093/v1/audio/speech")
+            self.assertEqual(cfg["irodori_v5_pdd2_cpu_api_url"], "http://127.0.0.1:18096/v1/audio/speech")
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,8 +19,21 @@
       <fieldset class="api-mode-picker"><legend>API利用方法</legend>
         <label><input type="radio" name="apiMode" value="managed"> Voice ReaderでAPIを管理</label>
         <div id="managedApiControls" class="api-mode-children">
-          <fieldset class="engine-picker"><legend>生成エンジン</legend><label><input type="radio" name="engineFamily" value="v3"> Irodori v3</label><label><input type="radio" name="engineFamily" value="v5_sref"> Irodori v5-sref</label></fieldset>
-          <label class="checks"><span><input id="voiceStableMode" type="checkbox"> 声質安定モード（ON/OFF・再起動なしで切替）</span></label>
+          <fieldset class="engine-picker"><legend>生成エンジン</legend><label><input type="radio" name="engineFamily" value="v3"> Irodori v3</label><label><input type="radio" name="engineFamily" value="v5_sref"> Irodori v5-sref</label><label><input type="radio" name="engineFamily" value="v5_pdd4"> Irodori v5-pdd4</label><label><input type="radio" name="engineFamily" value="v5_pdd2"> Irodori v5-pdd2</label></fieldset>
+          <div id="voiceStableSubControl" class="engine-subcontrol">
+            <label class="checks"><span><input id="voiceStableMode" type="checkbox"> 声質安定モード（ON/OFF・再起動なしで切替）</span></label>
+          </div>
+          <div id="pddDeviceSubControl" class="engine-subcontrol" hidden>
+            <fieldset class="pdd-device-picker"><legend>実行デバイス（v5-pdd4 / v5-pdd2）</legend><label><input type="radio" name="pddDevice" value="gpu" checked> GPU</label><label><input type="radio" name="pddDevice" value="cpu"> CPU</label></fieldset>
+            <label class="pdd-decoder-select">PDD コーデックデコーダ（音質 / 速度）
+              <select id="v5PddCodecDecoder">
+                <option value="auto">自動（GPU: w768-48k / CPU: w384-48k）</option>
+                <option value="w768-48k">w768-48k（バランス・高音質）</option>
+                <option value="original">original（最高音質・標準デコーダ）</option>
+                <option value="w384-48k">w384-48k（最速・軽量）</option>
+              </select>
+            </label>
+          </div>
         </div>
         <label><input type="radio" name="apiMode" value="custom"> 既存のIrodori-TTS APIを使用</label>
         <div id="customApiControls" class="api-mode-children">
@@ -29,7 +42,7 @@
         </div>
       </fieldset>
       <div class="grid two"><label>接続先API<input id="apiUrl" type="url" spellcheck="false" readonly></label><div class="actions"><button id="checkApi">接続確認</button><button id="refreshVoices">voice一覧更新</button></div></div>
-      <div class="grid two"><span id="standardHealth" class="hint">v3: 確認前</span><span id="stableHealth" class="hint">v5-sref: 確認前</span></div>
+      <div class="grid two"><span id="standardHealth" class="hint">v3: 確認前</span><span id="stableHealth" class="hint">v5-sref: 確認前</span><span id="pdd4Health" class="hint">v5-pdd4: 確認前</span><span id="pdd2Health" class="hint">v5-pdd2: 確認前</span></div>
       <label class="checks"><span><input id="timingDebug" type="checkbox"> 計測ログを有効にする（検出・planner・TTS・再生）</span></label>
       <div class="grid two"><span id="timingLogStatus" class="hint">計測ログ: 未開始</span><button id="openTimingLogFolder" type="button">計測ログフォルダーを開く</button></div>
       <p id="apiResult" class="result"></p>
@@ -50,8 +63,8 @@
       <div id="voiceCards" class="voice-cards"></div>
       <div id="srefGachaPanel" class="voice-form sref-gacha-panel">
         <div class="sref-gacha-head"><h3>sref ガチャ・試聴</h3><span id="srefPreviewEngineBadge" class="engine-badge">確認中</span></div>
-        <div id="srefPreviewV3Notice" class="sref-v3-notice" hidden><span>現在は Irodori v3 を使用中です。sref 試聴には v5-sref への切替が必要です。</span><button id="switchToV5SrefForPreview" type="button" class="primary">v5-sref に切り替える</button></div>
-        <label>テスト文章<textarea id="srefPreviewText" rows="2" maxlength="500" placeholder="試聴したい文章を入力"></textarea></label>
+        <div id="srefPreviewV3Notice" class="sref-v3-notice" hidden><span id="srefPreviewNoticeText">現在は Irodori v3 を使用中です。sref 試聴には v5-sref への切替が必要です。</span><button id="switchToV5SrefForPreview" type="button" class="primary">v5-sref に切り替える</button></div>
+        <label>試聴用テスト文章（sref / Voice Caption 共通）<textarea id="srefPreviewText" rows="2" maxlength="500" placeholder="試聴したい文章を入力"></textarea></label>
         <div class="sref-gacha-controls">
           <label class="sref-input-wrap">sref 指定（単一番号・ブレンド式どちらも入力可）<input id="srefPreviewInput" type="text" spellcheck="false" placeholder="例: sref:123456 または sref:12345:0.6,67890:0.4"></label>
           <div class="actions">
@@ -70,11 +83,34 @@
       <div id="voiceForm" class="voice-form" hidden>
         <h3 id="voiceFormTitle">Voiceを追加</h3>
         <div class="grid two"><label>表示名<input id="voiceName" type="text" maxlength="100"></label><label>Voice ID<input id="voiceId" type="text" maxlength="64" pattern="[0-9A-Za-z][0-9A-Za-z_-]*" spellcheck="false"></label></div>
-        <fieldset><legend>Voice形式</legend><label><input name="voiceType" type="radio" value="reference_wav" checked> Reference WAV（.wav）</label><label><input name="voiceType" type="radio" value="speaker_embedding"> Speaker Embedding（.speaker.safetensors）</label><label><input name="voiceType" type="radio" value="sref"> sref シード / ブレンド（v5-sref専用）</label><label><input name="voiceType" type="radio" value="safetensors"> Safetensors（.safetensors / 生成未対応）</label></fieldset>
+        <fieldset><legend>Voice形式</legend><label><input name="voiceType" type="radio" value="reference_wav" checked> Reference WAV（.wav）</label><label><input name="voiceType" type="radio" value="speaker_embedding"> Speaker Embedding（.speaker.safetensors）</label><label><input name="voiceType" type="radio" value="sref"> sref シード / ブレンド（v5-sref専用）</label><label><input name="voiceType" type="radio" value="voice_caption"> Voice Caption（v5-pdd4・v5-pdd2専用）</label><label><input name="voiceType" type="radio" value="safetensors"> Safetensors（.safetensors / 生成未対応）</label></fieldset>
         <div id="voiceFileRow"><label>ファイル<input id="voiceFile" type="file" accept=".wav,.speaker.safetensors,.safetensors"></label>
         <p class="hint" id="voiceFileHint">登録時はファイルを選択してください。</p></div>
         <div id="voiceSrefRow" hidden><label>sref 指定<input id="voiceSref" type="text" spellcheck="false" placeholder="例: sref:12345 または sref:100:0.6,200:0.4?t=0.8"></label>
         <p class="hint" id="voiceSrefHint">単一シード（数字のみ可）またはブレンド式を指定してください。</p></div>
+        <div id="voiceCaptionRow" hidden>
+          <label>Voice Caption（声質・話し方のテキスト指定）<textarea id="voiceCaption" rows="3" maxlength="1000" placeholder="例: 落ち着いた低めの声の女性、ゆっくり丁寧な話し方"></textarea></label>
+          <div id="voiceCaptionPresets" class="caption-preset-chips">
+            <span class="hint">定番例:</span>
+            <button type="button" class="caption-preset-chip" data-caption="落ち着いた低めの声の女性、ゆっくり丁寧な話し方">落ち着いた女性</button>
+            <button type="button" class="caption-preset-chip" data-caption="明るく元気な若い女性の声、はきはきとした親しみやすい話し方">明るく元気な女性</button>
+            <button type="button" class="caption-preset-chip" data-caption="落ち着いた深みのある男性の声、穏やかで聞き取りやすいナレーション調">落ち着いた男性ナレーター</button>
+          </div>
+          <div class="caption-preview-bar">
+            <div class="caption-preview-head">
+              <span id="captionPreviewEngineBadge" class="engine-badge">確認中</span>
+              <div class="actions">
+                <button id="captionPreviewPlay" type="button">▶ 試聴</button>
+                <button id="captionPreviewStop" type="button" hidden>⏹ 停止</button>
+              </div>
+            </div>
+            <div id="captionPreviewPddNotice" class="sref-v3-notice" hidden>
+              <span id="captionPreviewNoticeText">Voice Caption の試聴には v5-pdd4 または v5-pdd2 への切替が必要です。</span>
+              <button id="switchToV5PddForPreview" type="button" class="primary">v5-pdd4 (GPU) に切り替える</button>
+            </div>
+            <p id="captionPreviewStatus" class="hint" role="status">上の「試聴用テスト文章」を使って登録前に声を試聴できます。</p>
+          </div>
+        </div>
         <div class="actions"><button id="registerVoice" class="primary">登録</button><button id="cancelVoiceForm">キャンセル</button></div>
       </div>
       <div id="deleteVoicePanel" class="voice-form danger-panel" hidden>
@@ -121,8 +157,8 @@
     <section>
       <h2>長文分割</h2>
       <div class="checks"><label><input id="longTextEnabled" type="checkbox">長文を自動分割する</label><label><input id="longTextPreserveDialogue" type="checkbox">会話の途中ではできるだけ分割しない</label><label><input id="longTextKeepCharacterTagsSeparate" type="checkbox">キャラクタータグをまたいで結合しない</label></div>
-      <div class="grid two"><label>v3 文字数上限<input id="longTextMaxCharsV3" type="number" min="20" max="2000" step="10"></label><label>v5-sref 文字数上限<input id="longTextMaxCharsV5Sref" type="number" min="20" max="2000" step="10"></label></div>
-      <ol class="priority"><li>上限文字数以下なら「」を含め分割しません。</li><li>超過時（v5-sref）：上限に最も近い 。 → ！？ → 、 → 強制分割（標準240文字≒48秒／初動重視なら160〜180文字推奨）</li><li>超過時（v3）：「」をなるべく維持し、超過時のみ ！？ / 、 / 。 で分割（標準120文字）</li></ol>
+      <div class="grid two"><label>v3 文字数上限<input id="longTextMaxCharsV3" type="number" min="20" max="2000" step="10"></label><label>v5-sref 文字数上限<input id="longTextMaxCharsV5Sref" type="number" min="20" max="2000" step="10"></label><label>v5-pdd4 / pdd2 (GPU) 文字数上限<input id="longTextMaxCharsV5PddGpu" type="number" min="20" max="2000" step="10"></label><label>v5-pdd4 / pdd2 (CPU) 文字数上限<input id="longTextMaxCharsV5PddCpu" type="number" min="20" max="2000" step="10"></label></div>
+      <ol class="priority"><li>上限文字数以下なら「」を含め分割しません。</li><li>超過時（v5系）：上限に最も近い 。 → ！？ → 、 → 強制分割（標準：sref / PDD GPU 240文字、PDD CPU 80文字）</li><li>超過時（v3）：「」をなるべく維持し、超過時のみ ！？ / 、 / 。 で分割（標準120文字）</li></ol>
       <p class="hint">設定した文字数上限をそのままAPI側の分割ロジック（planner.py / splitter.py）へ渡して反映します。</p>
     </section>
     <section>

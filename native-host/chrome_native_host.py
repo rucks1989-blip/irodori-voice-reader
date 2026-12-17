@@ -61,6 +61,16 @@ def _log_voice_import_received(message: dict) -> None:
             f"sref_present={bool(str(message.get('sref') or '').strip())}"
         )
         return
+    if str(message.get("voiceType") or "") == "voice_caption":
+        caption_val = str(message.get("voice_caption") or message.get("voiceCaption") or "").strip()
+        _diagnostic(
+            "voice_import_received "
+            f"keys={ascii(sorted(message.keys()))} "
+            f"id={ascii(str(message.get('id') or ''))} "
+            "voice_type='voice_caption' "
+            f"voice_caption_present={bool(caption_val)} caption_length={len(caption_val)}"
+        )
+        return
     encoded = str(message.get("dataBase64") or "")
     _diagnostic(
         "voice_import_received "
@@ -81,16 +91,17 @@ def _log_voice_import_received(message: dict) -> None:
 def _log_voice_import_post_state(config: dict, message: dict, response: dict | None) -> None:
     voices_path = Path(config["root"]) / "config" / "voices.json"
     voice_id = str(message.get("id") or "").strip()
-    if str(message.get("voiceType") or "") == "sref":
+    if str(message.get("voiceType") or "") in {"sref", "voice_caption"}:
+        voice_type = str(message.get("voiceType"))
         try:
             value = json.loads(voices_path.read_text(encoding="utf-8-sig"))
             record = next((item for item in value.get("voices", []) if isinstance(item, dict) and item.get("id") == voice_id), None)
             response_ok = isinstance(response, dict) and response.get("ok") is True
-            sref_saved = bool(record and record.get("sref"))
+            field_saved = bool(record and record.get(voice_type))
             _diagnostic(
                 "voice_import_voices_json_update "
-                f"success={response_ok and sref_saved} path=config/voices.json exists=True "
-                f"record_present={record is not None} sref_saved={sref_saved}"
+                f"success={response_ok and field_saved} path=config/voices.json exists=True "
+                f"record_present={record is not None} {voice_type}_saved={field_saved}"
             )
         except (OSError, ValueError, AttributeError, TypeError) as error:
             _diagnostic(f"voice_import_voices_json_update success=False path=config/voices.json exists={voices_path.is_file()} error={ascii(str(error))}")

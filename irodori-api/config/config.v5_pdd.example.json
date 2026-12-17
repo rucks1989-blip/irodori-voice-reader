@@ -1,0 +1,11 @@
+{
+  "irodori_v5_pdd4_gpu_api_url": "http://127.0.0.1:18093/v1/audio/speech",
+  "irodori_v5_pdd4_cpu_api_url": "http://127.0.0.1:18094/v1/audio/speech",
+  "irodori_v5_pdd2_gpu_api_url": "http://127.0.0.1:18095/v1/audio/speech",
+  "irodori_v5_pdd2_cpu_api_url": "http://127.0.0.1:18096/v1/audio/speech",
+  "irodori_v5_pdd4_model": "Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf",
+  "irodori_v5_pdd2_model": "Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf",
+  "irodori_v5_pdd_duration_scale": 1.05,
+  "irodori_v5_pdd_codec_decoder": "auto",
+  "chunk_profile_name": "標準250文字"
+}

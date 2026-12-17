@@ -175,7 +175,7 @@ function Get-RequiredDownload($Spec,[string]$Destination,[switch]$NonInteractive
                 'retry' {$next='restart';break}
                 'alternative' {$next='alternative';break}
                 'page' {
-                    if($page -match '^https://'){Start-Process $page}else{[void](Show-SetupDialog 'notice' $instructions)}
+                    if($page -match '^https://'){Start-Process $page}else{[void](Show-SetupDialog 'info' $instructions)}
                     continue recovery
                 }
                 'file' {

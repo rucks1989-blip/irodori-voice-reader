@@ -11,38 +11,76 @@ function testProcessorAndApiState(directory) {
 
   assert.equal(Processor.normalizeEngine("v5-sref"), "v5_sref");
   assert.equal(Processor.normalizeEngine("v5_sref_stable"), "v5_sref_stable");
+  assert.equal(Processor.normalizeEngine("v5-pdd4-gpu"), "v5_pdd4_gpu");
+  assert.equal(Processor.normalizeEngine("v5-pdd4-cpu"), "v5_pdd4_cpu");
+  assert.equal(Processor.normalizeEngine("v5-pdd2-gpu"), "v5_pdd2_gpu");
+  assert.equal(Processor.normalizeEngine("v5-pdd2-cpu"), "v5_pdd2_cpu");
   assert.equal(Processor.engineFamily("standard"), "v3");
   assert.equal(Processor.engineFamily("voice_stable"), "v3");
   assert.equal(Processor.engineFamily("v5_sref"), "v5_sref");
   assert.equal(Processor.engineFamily("v5_sref_stable"), "v5_sref");
+  assert.equal(Processor.engineFamily("v5_pdd4_gpu"), "v5_pdd4");
+  assert.equal(Processor.engineFamily("v5_pdd4_cpu"), "v5_pdd4");
+  assert.equal(Processor.engineFamily("v5_pdd2_gpu"), "v5_pdd2");
+  assert.equal(Processor.engineFamily("v5_pdd2_cpu"), "v5_pdd2");
   assert.equal(Processor.composeEngine("v3", false), "standard");
   assert.equal(Processor.composeEngine("v3", true), "voice_stable");
   assert.equal(Processor.composeEngine("v5_sref", false), "v5_sref");
   assert.equal(Processor.composeEngine("v5_sref", true), "v5_sref_stable");
+  assert.equal(Processor.composeEngine("v5_pdd4", "gpu"), "v5_pdd4_gpu");
+  assert.equal(Processor.composeEngine("v5_pdd4", "cpu"), "v5_pdd4_cpu");
+  assert.equal(Processor.composeEngine("v5_pdd2", "gpu"), "v5_pdd2_gpu");
+  assert.equal(Processor.composeEngine("v5_pdd2", "cpu"), "v5_pdd2_cpu");
+  assert.equal(Processor.isPddEngine("v5_pdd4_gpu"), true);
+  assert.equal(Processor.isPddEngine("v5_sref"), false);
+  assert.equal(Processor.isPddCpuEngine("v5_pdd2_cpu"), true);
+  assert.equal(Processor.isPddCpuEngine("v5_pdd2_gpu"), false);
+  assert.equal(Processor.splitStrategyForEngine("v5_pdd4_cpu"), "v5_pdd_cpu");
+  assert.equal(Processor.splitStrategyForEngine("v5_pdd4_gpu"), "v5_pdd");
 
   const v3Defaults = Processor.mergedSettings({ engine: "standard" });
   assert.equal(v3Defaults.longTextMaxCharsV3, 120);
   assert.equal(v3Defaults.longTextMaxCharsV5Sref, 240);
+  assert.equal(v3Defaults.longTextMaxCharsV5PddGpu, 240);
+  assert.equal(v3Defaults.longTextMaxCharsV5PddCpu, 80);
   assert.equal(Processor.effectiveLongTextMaxChars(v3Defaults, "standard"), 120);
   assert.equal(Processor.effectiveLongTextMaxChars(v3Defaults, "v5_sref"), 240);
+  assert.equal(Processor.effectiveLongTextMaxChars(v3Defaults, "v5_pdd4_gpu"), 240);
+  assert.equal(Processor.effectiveLongTextMaxChars(v3Defaults, "v5_pdd2_cpu"), 80);
 
   const custom = Processor.mergedSettings({
     engine: "v5_sref_stable",
     longTextMaxCharsV3: 90,
-    longTextMaxCharsV5Sref: 180
+    longTextMaxCharsV5Sref: 180,
+    longTextMaxCharsV5PddGpu: 200,
+    longTextMaxCharsV5PddCpu: 70
   });
   assert.equal(custom.longTextMaxChars, 180);
   assert.equal(Processor.effectiveLongTextMaxChars(custom, "standard"), 90);
   assert.equal(Processor.effectiveLongTextMaxChars(custom, "v5_sref_stable"), 180);
+  assert.equal(Processor.effectiveLongTextMaxChars(custom, "v5_pdd2_gpu"), 200);
+  assert.equal(Processor.effectiveLongTextMaxChars(custom, "v5_pdd4_cpu"), 70);
 
   const exported = Processor.settingsExport(custom);
   assert.equal(exported.longTextMaxCharsV3, 90);
   assert.equal(exported.longTextMaxCharsV5Sref, 180);
+  assert.equal(exported.longTextMaxCharsV5PddGpu, 200);
+  assert.equal(exported.longTextMaxCharsV5PddCpu, 70);
 
   assert.equal(ApiState.label("v5_sref"), "v5-sref (通常)");
   assert.equal(ApiState.label("v5_sref_stable"), "v5-sref (声質安定)");
+  assert.equal(ApiState.label("v5_pdd4_gpu"), "v5-pdd4 (GPU)");
+  assert.equal(ApiState.label("v5_pdd4_cpu"), "v5-pdd4 (CPU)");
+  assert.equal(ApiState.label("v5_pdd2_gpu"), "v5-pdd2 (GPU)");
+  assert.equal(ApiState.label("v5_pdd2_cpu"), "v5-pdd2 (CPU)");
+  assert.equal(Processor.normalizeVoiceCaption("  落ち着いた女性\nゆっくり "), "落ち着いた女性 ゆっくり");
+  assert.equal(Processor.normalizeVoiceCaption("   "), "");
 
-  // sref input normalization & history cap (5) + HTML contract + v1.2.29 check
+  // sref input normalization & history cap (5) + HTML contract + v1.2.33 check
+  assert.equal(Processor.normalizePddCodecDecoder("w768-48k"), "w768-48k");
+  assert.equal(Processor.normalizePddCodecDecoder("ORIGINAL"), "original");
+  assert.equal(Processor.normalizePddCodecDecoder("invalid"), "auto");
+  assert.equal(Processor.DEFAULT_SETTINGS.v5PddCodecDecoder, "auto");
   assert.equal(Processor.normalizeSrefInput("123456"), "sref:123456");
   assert.equal(Processor.normalizeSrefInput("SREF: 999999999 "), "sref:999999999");
   assert.equal(Processor.normalizeSrefInput("12345:0.6, 67890:0.4?t=0.8"), "sref:12345:0.6,67890:0.4?t=0.8");
@@ -55,16 +93,24 @@ function testProcessorAndApiState(directory) {
   assert.deepEqual(hist, ["sref:3", "sref:6", "sref:5", "sref:4", "sref:2"]);
 
   const manifest = JSON.parse(fs.readFileSync(path.join(folder, "manifest.json"), "utf8"));
-  assert.equal(manifest.version, "1.2.29");
+  assert.equal(manifest.version, "1.2.33");
   const optionsHtml = fs.readFileSync(path.join(folder, "options.html"), "utf8");
+  const sidebarHtml = fs.readFileSync(path.join(folder, "sidebar.html"), "utf8");
   for (const id of [
     "srefGachaPanel", "srefPreviewEngineBadge", "srefPreviewV3Notice", "switchToV5SrefForPreview",
     "srefPreviewText", "srefPreviewInput", "srefGachaRoll", "srefPreviewPlay",
-    "srefPreviewStop", "srefPreviewApplyToForm", "srefPreviewStatus", "srefPreviewHistory"
+    "srefPreviewStop", "srefPreviewApplyToForm", "srefPreviewStatus", "srefPreviewHistory",
+    "voiceStableSubControl", "pddDeviceSubControl", "voiceCaptionRow", "voiceCaption",
+    "voiceCaptionPresets", "captionPreviewEngineBadge", "captionPreviewPddNotice",
+    "switchToV5PddForPreview", "captionPreviewPlay", "captionPreviewStop", "captionPreviewStatus",
+    "longTextMaxCharsV5PddGpu", "longTextMaxCharsV5PddCpu", "v5PddCodecDecoder", "pdd4Health", "pdd2Health"
   ]) {
     assert.ok(optionsHtml.includes(`id="${id}"`), `${directory} options.html missing #${id}`);
   }
-  console.log(`${directory}: 4-engine normalization, split limits, sref gacha helpers, options DOM contract and 1.2.29 passed`);
+  for (const id of ["voiceStableSubControl", "pddDeviceSubControl", "pdd4Health", "pdd2Health"]) {
+    assert.ok(sidebarHtml.includes(`id="${id}"`), `${directory} sidebar.html missing #${id}`);
+  }
+  console.log(`${directory}: 8-engine normalization, split limits, sref/caption/decoder helpers, DOM contract and 1.2.33 passed`);
 }
 
 async function testSelectionReReadAndSplitPayload(directory) {
@@ -161,7 +207,30 @@ async function testSelectionReReadAndSplitPayload(directory) {
   assert.equal(planReq.body.engine, "v5_sref_stable");
   assert.equal(planReq.body.split_options.max_chars, 180);
   assert.equal(planReq.body.split_options.strategy, "v5_sref");
-  console.log(`${directory}: selection re-read (3x) and v5_sref split_options passed`);
+
+  // CPU PDD engine defaults to 80-char split_options and prepare-caption-preview rejects non-PDD without switching
+  const cpuStore = { ...store, engine: "v5_pdd4_cpu" };
+  await context.__bg.requestPlan("CPUテスト文章", "cap1", cpuStore);
+  const cpuPlanReq = fetches.find((f) => f.path === "/v1/plan" && f.body && f.body.text === "CPUテスト文章");
+  assert.ok(cpuPlanReq, "missing /v1/plan request for CPUテスト文章");
+  assert.equal(cpuPlanReq.body.engine, "v5_pdd4_cpu");
+  assert.equal(cpuPlanReq.body.split_options.max_chars, 80);
+  assert.equal(cpuPlanReq.body.split_options.strategy, "v5_pdd_cpu");
+
+  const capPrep = await onMessage({ type: "prepare-caption-preview" });
+  assert.equal(capPrep.ok, false);
+  assert.equal(capPrep.needsV5Pdd, true);
+  assert.equal(capPrep.engine, "v5_sref_stable");
+
+  // PDD /tts forwards codec_decoder when configured
+  store.engine = "v5_pdd2_gpu";
+  store.v5PddCodecDecoder = "original";
+  await context.__bg.enqueueText("デコーダ確認テスト。", "selection", 1);
+  for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 15));
+  const pddTtsReq = fetches.find((f) => f.path === "/tts" && f.body && f.body.text === "デコーダ確認テスト。");
+  assert.ok(pddTtsReq, "missing /tts request for v5_pdd2_gpu");
+  assert.equal(pddTtsReq.body.codec_decoder, "original");
+  console.log(`${directory}: selection re-read (3x), v5_sref/v5_pdd_cpu split_options, codec_decoder /tts forwarding, and prepare-caption-preview passed`);
 }
 
 (async () => {

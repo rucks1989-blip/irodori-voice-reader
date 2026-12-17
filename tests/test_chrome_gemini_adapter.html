@@ -30,6 +30,11 @@ try {
   const gemAns=aGem.candidates().at(-1);
   check(aGem.text(gemAns)==="本体回答です。","model-thoughts excluded from Gemini answer text");
   check(!aGem.streaming(gemAns),"visibility:hidden loading spinner does not block completion");
+  const f3=document.createElement("div");
+  f3.innerHTML=`<div class="conversation-container" id="turn_gem_short"><user-query><div class="query-text"></div><div class="user-query-bubble-with-background"><button><div class="query-text">ボタン内短文質問</div></button></div></user-query></div>`;
+  f.append(f3);
+  const shortUser=aGem.userMessages().at(-1);
+  check(aGem.userText(shortUser)==="ボタン内短文質問","button-wrapped and multi-.query-text userText extraction");
   document.getElementById("result").textContent=`PASS (${count} assertions)`;document.title="PASS: Gemini adapter";
 } catch(error) { document.getElementById("result").textContent=error.stack; document.title="FAIL: Gemini adapter"; throw error; }
 </script>

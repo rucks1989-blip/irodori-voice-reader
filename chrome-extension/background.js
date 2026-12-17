@@ -1350,10 +1350,13 @@ async function requestTts(job, suppliedController = null) {
         text: job.text,
         voice: job.voice,
         ...(config.apiMode === "custom" ? {} : { engine: config.engine }),
+        ...(config.apiMode !== "custom" && Processor.isPddEngine(config.engine)
+          ? { codec_decoder: Processor.normalizePddCodecDecoder(config.v5PddCodecDecoder) }
+          : {}),
         split_options: {
           enabled: config.longTextEnabled,
           max_chars: Processor.effectiveLongTextMaxChars(config, config.engine),
-          strategy: Processor.engineFamily(config.engine),
+          strategy: Processor.splitStrategyForEngine(config.engine),
           preserve_dialogue: config.longTextPreserveDialogue,
           keep_character_tags_separate: config.longTextKeepCharacterTagsSeparate
         },
@@ -1436,7 +1439,7 @@ async function requestPlan(text, voice, config, expectedEpoch = state.engineEpoc
       split_options: {
         enabled: config.longTextEnabled,
         max_chars: Processor.effectiveLongTextMaxChars(config, config.engine),
-        strategy: Processor.engineFamily(config.engine),
+        strategy: Processor.splitStrategyForEngine(config.engine),
         preserve_dialogue: config.longTextPreserveDialogue,
         keep_character_tags_separate: config.longTextKeepCharacterTagsSeparate
       },
@@ -2553,6 +2556,19 @@ browserApi.runtime.onMessage.addListener((message, sender) => {
       }
       const latest = await settings();
       return { ok: true, needsV5Sref: false, engine: Processor.normalizeEngine(latest.engine), apiUrl: endpointForConfig(latest) };
+    });
+  }
+  if (type === "prepare-caption-preview") {
+    return settings().then(async (config) => {
+      const engine = Processor.normalizeEngine(config.engine);
+      if (config.apiMode !== "custom" && !Processor.isPddEngine(engine)) {
+        return { ok: false, needsV5Pdd: true, engine, apiUrl: endpointForConfig(config) };
+      }
+      if (config.apiMode !== "custom") {
+        await ensureEngineReady();
+      }
+      const latest = await settings();
+      return { ok: true, needsV5Pdd: false, engine: Processor.normalizeEngine(latest.engine), apiUrl: endpointForConfig(latest) };
     });
   }
   if (type === "voices") {

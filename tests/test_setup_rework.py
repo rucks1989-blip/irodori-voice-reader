@@ -198,8 +198,11 @@ class SetupReworkTests(unittest.TestCase):
         $summary=Get-StorageSummary 'D:\chosen\installed'
         if($summary -notmatch 'Cドライブ' -or $summary -notmatch 'Dドライブ' -or $summary -notmatch '0.25' -or $summary -notmatch '外部ツール'){throw 'Missing storage advice'}
         Write-Output $summary
-        Write-Output (Get-GpuSetupMessage ([pscustomobject]@{arch='86'}))
+        Write-Output (Get-GpuSetupMessage ([pscustomobject]@{arch='86';vulkan=$true;adapterName='RTX'}))
+        Write-Output (Get-GpuSetupMessage ([pscustomobject]@{arch='';vulkan=$true;adapterName='AMD Radeon RX'}))
         Write-Output (Get-GpuSetupMessage ([pscustomobject]@{arch=''}))
+        $rec=@((Get-RecommendedPddMode ([pscustomobject]@{arch='86';vulkan=$true})),(Get-RecommendedPddMode ([pscustomobject]@{arch='';vulkan=$true})),(Get-RecommendedPddMode ([pscustomobject]@{arch='';vulkan=$false})))
+        if(($rec -join ',') -ne 'both,both,pdd2'){throw ('Wrong PDD recommendation: '+($rec -join ','))}
         function Get-FreeSpace($Path){return 1GB}
         $Unattended=$true
         try{Select-InstallBase 'D:\chosen' -KeepRoot;throw 'Low space accepted'}catch{
@@ -210,6 +213,8 @@ class SetupReworkTests(unittest.TestCase):
         self.assertEqual(code,0,out+err)
         self.assertIn('NVIDIA GPUを検出しました。GPU対応版の音声エンジンを準備します。',out)
         self.assertIn('NVIDIA GPUを自動検出できませんでした。',out)
+        self.assertIn('AMD Radeon RX / Vulkan対応',out)
+        self.assertIn('v5-pdd2（CPU）',out)
         self.assertIn('長い時間',out)
         self.assertIn('手入力',out)
 
@@ -441,6 +446,6 @@ class PackageNameTests(unittest.TestCase):
         self.assertIn('encoding="utf8"',package)
         manifest=json.loads((ROOT/'distribution.json').read_text(encoding='utf8'))
         names={asset['name'] for asset in manifest['assets']}
-        self.assertTrue({'audio-cpp-stable-cpu-x64.zip','audio-cpp-stable-cuda-sm86-x64.zip','IrodoriVoiceReader-Firefox-1.2.27-signed.xpi'} <= names)
+        self.assertTrue({'audio-cpp-stable-cpu-x64.zip','audio-cpp-stable-cuda-sm86-x64.zip','IrodoriVoiceReader-Firefox-1.2.33-signed.xpi','speech-0.19.0-windows-x64-vulkan.zip'} <= names)
         for name in ('README.md','RELEASE_NOTES.md','scripts/package-release.py'):
             self.assertNotIn('IrodoriVoiceReader-Windows-test.zip',(ROOT/name).read_text(encoding='utf8'))

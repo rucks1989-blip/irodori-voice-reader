@@ -172,21 +172,38 @@
       "sha256": "a35ca562db6bcf1c990d7544dcd660de7952f6d5638c3fa281b928c577ab035a"
     },
     {
-      "name": "IrodoriVoiceReader-Firefox-1.2.27-signed.xpi",
+      "name": "IrodoriVoiceReader-Firefox-1.2.33-signed.xpi",
       "kind": "firefox",
       "role": "signed-install",
-      "version": "1.2.27",
+      "version": "1.2.33",
       "title": "Irodori Voice Reader Firefox Mozilla-signed extension",
-      "url": "",
-      "pageUrl": "https://github.com/rucks1989-blip/irodori-voice-reader/releases",
+      "url": "https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v1.2.33/IrodoriVoiceReader-Firefox-1.2.33-signed.xpi",
+      "pageUrl": "https://github.com/rucks1989-blip/irodori-voice-reader/releases/tag/v1.2.33",
       "artifactType": "Mozilla-signed XPI (do not unzip or edit)",
       "purpose": "Firefox extension installation/update, preserving its existing ID and settings",
-      "searchWords": "Irodori Voice Reader Firefox 1.2.27 signed xpi",
-      "instructions": "Use this exact signed XPI from the distribution assets folder. Select the XPI file itself, without unpacking it. No verified independent direct download URL is registered yet. Do not use an unsigned XPI as a replacement.",
+      "searchWords": "Irodori Voice Reader Firefox 1.2.33 signed xpi",
+      "instructions": "配布ZIP内のassetsに同梱された署名済みXPIを優先使用し、未同梱時はGitHub Release v1.2.33から自動取得します。手動で取得した場合は展開せずXPIファイルをそのまま参照で指定してください。未署名XPIでの代用はできません。",
       "extensionId": "irodori-voice-reader@local",
       "signingSource": "Mozilla AMO / web-ext sign --channel unlisted",
-      "sha256": "cfcaadd2e6717201a866e8cde1d19f8a3d1a7adab6bbaaa147942c6bd8c2d707",
-      "bytes": 115797
+      "sha256": "372d1176e7be303da12d593a5bed5ba7ca145db83cebe15f37b85938499c61a1",
+      "bytes": 130748
+    },
+    {
+      "name": "speech-0.19.0-windows-x64-vulkan.zip",
+      "title": "speech.cpp v0.19.0 Windows x64 Vulkan/CPU 公式完成品",
+      "version": "v0.19.0 / Windows x64 Vulkan+CPU",
+      "purpose": "Irodori v5-pdd4 / v5-pdd2 用の公式音声生成エンジン（NVIDIA/AMD/Intel Vulkan GPUおよびCPU対応）",
+      "artifactType": "完成済み実行ファイルZIP（speech.exe + DLL一式）",
+      "kind": "backend",
+      "role": "pdd",
+      "backend": "vulkan",
+      "arch": "*",
+      "url": "https://github.com/nyosegawa/speech.cpp/releases/download/v0.19.0/speech-0.19.0-windows-x64-vulkan.zip",
+      "pageUrl": "https://github.com/nyosegawa/speech.cpp/releases/tag/v0.19.0",
+      "sha256": "b9f5b6f25525c8cf1573e786a306d90568cae4e5e4518726a5474e55705f358b",
+      "bytes": 21048629,
+      "searchWords": "nyosegawa speech.cpp v0.19.0 windows x64 vulkan",
+      "instructions": "GitHubの nyosegawa/speech.cpp v0.19.0 Releaseから speech-0.19.0-windows-x64-vulkan.zip（約21MB）を取得してください。展開せず「ファイルを指定する」→「参照」でZIPを選ぶと自動検証・配置します。"
     },
     {
       "name": "audio-cpp-stable-cuda-sm86-x64.zip",
@@ -205,8 +222,36 @@
       "sha256": "7eb088f2a72f56b2d95ec80da9b8013054ce48fb55e691f8f39e7f2f6f9bedf1"
     }
   ],
-  "chromeExtensionVersion": "1.2.29",
-  "firefoxExtensionVersion": "1.2.29",
+  "pddModels": {
+    "pdd4": {
+      "name": "Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf",
+      "title": "Irodori-TTS 1.3B v5-PDD-4step Q8_0 モデル（高品質・4ステップ）",
+      "version": "v5-Small-PDD-4step Q8_0 / 555e378bc9b97d75ea17888bfc2c03dcd256d479",
+      "purpose": "Irodori v5-pdd4 (GPU/CPU) 用の高速蒸留音声モデル（Voice Caption対応）",
+      "artifactType": "GGUF単体ファイル（ZIPではありません）",
+      "url": "https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF/resolve/555e378bc9b97d75ea17888bfc2c03dcd256d479/Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf",
+      "pageUrl": "https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-4step-GGUF/blob/555e378bc9b97d75ea17888bfc2c03dcd256d479/Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf",
+      "sha256": "33b87bec3b9bcc7d777b7ecdaebd2b987584883098e119949f9aaf40cb3ad25d",
+      "bytes": 1759757216,
+      "searchWords": "sakasegawa Irodori-TTS-v5-Small-PDD-4step-GGUF Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf",
+      "instructions": "Hugging Faceの上記ページから Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf（約1.76GB）をダウンロードし、展開せず参照から指定してください。"
+    },
+    "pdd2": {
+      "name": "Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf",
+      "title": "Irodori-TTS 1.3B v5-PDD-2step Q8_0 モデル（超高速・2ステップ）",
+      "version": "v5-Small-PDD-2step Q8_0 / e74afc94f947742e59ffbbcd85f5ce6c851b72a5",
+      "purpose": "Irodori v5-pdd2 (GPU/CPU) 用の超高速蒸留音声モデル（CPU環境にもおすすめ・Voice Caption対応）",
+      "artifactType": "GGUF単体ファイル（ZIPではありません）",
+      "url": "https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF/resolve/e74afc94f947742e59ffbbcd85f5ce6c851b72a5/Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf",
+      "pageUrl": "https://huggingface.co/sakasegawa/Irodori-TTS-v5-Small-PDD-2step-GGUF/blob/e74afc94f947742e59ffbbcd85f5ce6c851b72a5/Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf",
+      "sha256": "de80a83609274d9808ea59ddcafdf5ec6208b5e7c73aa273493a7b4250f59976",
+      "bytes": 1759669920,
+      "searchWords": "sakasegawa Irodori-TTS-v5-Small-PDD-2step-GGUF Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf",
+      "instructions": "Hugging Faceの上記ページから Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf（約1.76GB）をダウンロードし、展開せず参照から指定してください。"
+    }
+  },
+  "chromeExtensionVersion": "1.2.33",
+  "firefoxExtensionVersion": "1.2.33",
   "status": "windows-setup-verified",
   "extensionBaseCommit": "3bde4586b1f0b72e4391babe30de724c3ad1e79d",
   "firefoxIsolatedSigning": "signed-fixed-id-runtime-discovery"

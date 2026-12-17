@@ -91,7 +91,7 @@ def validated_root(selected, record):
     files = {name[len(prefix):] if prefix and name.startswith(prefix) else name: value
              for name, value in record["files"].items()}
     names = list(files)
-    anchor_name = next((n for n in names if n == "audiocpp_server.exe"), None)
+    anchor_name = next((n for n in names if Path(n).name.lower() in {"audiocpp_server.exe", "speech.exe"}), None)
     anchor_name = anchor_name or next((n for n in names if n.lower().startswith("cudart") and n.endswith(".dll")), None)
     anchor_name = anchor_name or ("CMakeLists.txt" if "CMakeLists.txt" in files else names[0])
     anchor = relative_path(anchor_name)

@@ -3,8 +3,11 @@ globalThis.IvrAdapters = (() => {
   const CHAT_BODY = '[data-assistant-markdown-root], [data-chatgpt-selection-message-id], [data-markdown-text-style="assistant-message"], .markdown, [class*="prose"]';
   const MODERN_UNIT = '[data-chatgpt-search-unit-key], [data-content-search-unit-key], [data-talvt-turn-id], [data-talvt-turn-state], article[data-testid^="conversation-turn-"]';
   const GEMINI_USER = 'user-query, [data-test-id="user-query"], [data-test-id="user-query-content"], .user-query-container, .user-query-text, .query-text';
+  const GEMINI_USER_CONTENT = '.query-text, .query-content, .user-query-text, [data-test-id="user-query-content"], .user-query-bubble-with-background, message-content';
   const GEMINI_THOUGHT = 'model-thoughts, .thoughts-container, [data-test-id*="thought"], [data-testid*="thought"], [data-test-id*="reasoning"]';
   const GEMINI_USER_NOISE = 'user-query-file-carousel, [data-test-id*="file-preview"], [data-test-id*="attachment"], .file-preview-container, button, .cdk-visually-hidden, .sr-only';
+  const GEMINI_USER_FALLBACK_NOISE = 'nav, script, style, mat-icon, svg, [hidden], user-query-file-carousel, [data-test-id*="file-preview"], [data-test-id*="attachment"], .file-preview-container, .cdk-visually-hidden, .sr-only, .visually-hidden';
+  const GEMINI_USER_PREFIX = /^(?:あなたのプロンプト|you said)\s*[:：]?\s*/iu;
   function cleanBody(node, readCodeBlocks = false, extraExcluded = "") {
     if (!node) return "";
     const clone = node.cloneNode(true);
@@ -18,22 +21,89 @@ globalThis.IvrAdapters = (() => {
     clone.querySelectorAll("p, div, li, h1, h2, h3, h4, blockquote, tr").forEach((element) => element.append("\n"));
     return (clone.textContent || "").replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   }
-  function visible(node) {
-    if (!node || !node.isConnected) return false;
-    if (node.closest?.('[hidden], [aria-hidden="true"]')) return false;
+  function cleanUserFallbackText(node) {
+    if (!node) return "";
+    if (typeof node.cloneNode === "function") {
+      const clone = node.cloneNode(true);
+      clone.querySelectorAll(GEMINI_USER_FALLBACK_NOISE).forEach((element) => element.remove());
+      clone.querySelectorAll("br").forEach((element) => element.replaceWith("\n"));
+      clone.querySelectorAll("p, div, li, h1, h2, h3, h4, blockquote, tr").forEach((element) => element.append("\n"));
+      const extracted = (clone.textContent || "")
+        .replace(/[ \t]+/g, " ")
+        .replace(/\n[ \t]+/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim()
+        .replace(GEMINI_USER_PREFIX, "")
+        .trim();
+      if (extracted) return extracted;
+    }
+    const raw = String(node.innerText || node.textContent || "").replace(/\s+/gu, " ").trim();
+    return raw.replace(GEMINI_USER_PREFIX, "").trim() || raw;
+  }
+  function geminiUserText(node) {
+    if (!node) return "";
+    const body = (typeof node.matches === "function" && node.matches(GEMINI_USER))
+      ? node
+      : (node.querySelector?.(GEMINI_USER) || node);
+    const allSubNodes = typeof body.querySelectorAll === "function"
+      ? [...body.querySelectorAll(GEMINI_USER_CONTENT)]
+      : [];
+    if (allSubNodes.length) {
+      const topDown = documentOrder(allSubNodes)
+        .map((el) => cleanBody(el, true, GEMINI_USER_NOISE))
+        .filter(Boolean)
+        .join("\n");
+      if (topDown) return topDown;
+      const individual = allSubNodes
+        .map((el) => cleanBody(el, true, GEMINI_USER_NOISE))
+        .filter(Boolean)
+        .join("\n");
+      if (individual) return individual;
+    }
+    const bodyText = cleanBody(body, true, GEMINI_USER_NOISE);
+    if (bodyText) return bodyText;
+    if (body !== node) {
+      const nodeText = cleanBody(node, true, GEMINI_USER_NOISE);
+      if (nodeText) return nodeText;
+    }
+    for (const candidate of [...allSubNodes, body, ...(body !== node ? [node] : [])]) {
+      const fallback = cleanUserFallbackText(candidate);
+      if (fallback) return fallback;
+    }
+    return "";
+  }
+  function elementStyle(node) {
+    if (!node || node.nodeType !== 1) return null;
     const view = node.ownerDocument?.defaultView || (typeof getComputedStyle === "function" ? globalThis : null);
-    const style = view && typeof view.getComputedStyle === "function" && typeof Element !== "undefined" && node instanceof Element
-      ? view.getComputedStyle(node) : null;
-    if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return false;
-    if (!style || style.display !== "contents") {
-      const rects = typeof node.getClientRects === "function" ? node.getClientRects() : null;
-      if (rects && rects.length === 0) return false;
-      if (typeof node.getBoundingClientRect === "function") {
-        const rect = node.getBoundingClientRect();
-        if (rect && rect.width === 0 && rect.height === 0) return false;
-      }
+    if (!view || typeof view.getComputedStyle !== "function") return null;
+    try {
+      return view.getComputedStyle(node);
+    } catch {
+      return null;
+    }
+  }
+  function hasBox(node) {
+    const rects = typeof node.getClientRects === "function" ? node.getClientRects() : null;
+    if (rects && rects.length === 0) return false;
+    if (typeof node.getBoundingClientRect === "function") {
+      const rect = node.getBoundingClientRect();
+      if (rect && rect.width === 0 && rect.height === 0) return false;
     }
     return true;
+  }
+  function visible(node, depth = 0) {
+    if (!node || !node.isConnected) return false;
+    if (node.closest?.('[hidden], [aria-hidden="true"]')) return false;
+    const style = elementStyle(node);
+    if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return false;
+    if (style && style.display === "contents") return true;
+    if (hasBox(node)) return true;
+    if (depth < 2 && node.children && node.children.length > 0) {
+      for (const child of node.children) {
+        if (visible(child, depth + 1)) return true;
+      }
+    }
+    return false;
   }
   function documentOrder(nodes) {
     return [...nodes].filter(Boolean)
@@ -202,9 +272,7 @@ globalThis.IvrAdapters = (() => {
         candidates() { candidates = geminiCandidates(doc); return candidates; },
         userMessages() { return geminiUserMessages(doc); },
         userText(node) {
-          const body = node.matches(GEMINI_USER) ? node : node.querySelector(GEMINI_USER);
-          const content = body?.querySelector?.('.query-text, .query-content, .user-query-text, [data-test-id="user-query-content"], message-content') || body || node;
-          return cleanBody(content, true, GEMINI_USER_NOISE);
+          return geminiUserText(node);
         },
         text(node) {
           const panels = [...node.querySelectorAll("message-content, .markdown-main-panel, .model-response-text, .response-content, .markdown")]

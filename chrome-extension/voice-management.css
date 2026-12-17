@@ -92,6 +92,43 @@
   background: #fdf0ea;
   color: #823c20;
 }
+.engine-badge.badge-pdd {
+  border-color: #b7d7c5;
+  background: #eaf7ef;
+  color: #1c5c3a;
+}
+.caption-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.caption-preset-chip {
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 999px;
+  border: 1px solid #d4c8e2;
+  background: #fff;
+  color: #463262;
+  cursor: pointer;
+}
+.caption-preview-bar {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid #d9cee8;
+  background: #f5f2fa;
+}
+.caption-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .sref-v3-notice {
   display: flex;
   flex-wrap: wrap;
@@ -184,6 +221,20 @@
     color: #f6d9cd;
   }
   .sref-history-chip {
+    border-color: #5b4a6d;
+    background: #2c2535;
+  }
+  .engine-badge.badge-pdd {
+    border-color: #36684c;
+    background: #223b2d;
+    color: #b7ebd0;
+  }
+  .caption-preset-chip {
+    border-color: #5b4a6d;
+    background: #2c2535;
+    color: #e7dcf6;
+  }
+  .caption-preview-bar {
     border-color: #5b4a6d;
     background: #2c2535;
   }

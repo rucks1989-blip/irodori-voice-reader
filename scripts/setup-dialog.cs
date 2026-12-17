@@ -59,8 +59,11 @@ public static class SetupDialog {
             }
         } else if(request["kind"]=="confirm") {
             value=MessageBox.Show(request["message"],"Irodori Voice Reader セットアップ",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes?"yes":"no";
-        } else if(request["kind"]=="notice") {
-            MessageBox.Show(request["message"],"Irodori Voice Reader セットアップ",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        } else if(request["kind"]=="info") {
+            MessageBox.Show(request["message"],"Irodori Voice Reader セットアップ",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            value="ok";
+        } else if(request["kind"]=="notice") {
+            MessageBox.Show(request["message"],"Irodori Voice Reader セットアップ",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             value="ok";
         } else if(request["kind"]=="directory") {
             using(var form=new Form()) {
@@ -139,16 +142,16 @@ public static class SetupDialog {
             }
         } else {
             using(var form=new Form()) {
-                form.Text=request["kind"]=="installation"?"Irodori Voice Reader — 導入方法を選択":"Irodori Voice Reader — ブラウザーを選択";form.ClientSize=new Size(510,230);form.StartPosition=FormStartPosition.CenterScreen;form.FormBorderStyle=FormBorderStyle.FixedDialog;form.MaximizeBox=false;
-                var label=new Label {Text=request["message"],Left=20,Top=20,Width=470,Height=80};
-                var choices=new ComboBox {Name="setupChoice",Left=20,Top=110,Width=470,DropDownStyle=ComboBoxStyle.DropDownList};
-                choices.Items.AddRange(request["kind"]=="installation" ? new object[]{"前回の続きから再開","新しい別環境を作成","中止"} : request["kind"]=="stable" ? new object[]{"今回は導入しない（通常版のみ）","声質安定版の完成品を使用"} : request["kind"]=="backend" ? new object[]{"対応完成品を用意して再開","このPC向けにビルド（任意）","中止"} : new object[]{"Chromeのみ","Firefoxのみ","ChromeとFirefoxの両方"});choices.SelectedIndex=request["kind"]=="installation"?1:0;
-                var ok=new Button {Name="continueSetup",Text="次へ",Left=310,Top=175,DialogResult=DialogResult.OK};
-                var cancel=new Button {Text="中止",Left=410,Top=175,DialogResult=DialogResult.Cancel};
-                form.Controls.AddRange(new Control[]{label,choices,ok,cancel});form.AcceptButton=ok;form.CancelButton=cancel;
-                if(form.ShowDialog()==DialogResult.OK)value=(request["kind"]=="installation" ? new[]{"resume","new","cancel"} : request["kind"]=="stable" ? new[]{"skip","prebuilt"} : request["kind"]=="backend" ? new[]{"obtain","build","cancel"} : new[]{"chrome","firefox","both"})[choices.SelectedIndex];
-            }
-        }
+                form.Text=request["kind"]=="installation"?"Irodori Voice Reader — 導入方法を選択":request["kind"]=="pdd"?"Irodori Voice Reader — v5蒸留モデル（PDD）の選択":"Irodori Voice Reader — ブラウザーを選択";form.ClientSize=new Size(530,240);form.StartPosition=FormStartPosition.CenterScreen;form.FormBorderStyle=FormBorderStyle.FixedDialog;form.MaximizeBox=false;
+                var label=new Label {Text=request["message"],Left=20,Top=20,Width=490,Height=85};
+                var choices=new ComboBox {Name="setupChoice",Left=20,Top=115,Width=490,DropDownStyle=ComboBoxStyle.DropDownList};
+                choices.Items.AddRange(request["kind"]=="installation" ? new object[]{"前回の続きから再開","新しい別環境を作成","中止"} : request["kind"]=="stable" ? new object[]{"今回は導入しない（通常版のみ）","声質安定版の完成品を使用"} : request["kind"]=="pdd" ? new object[]{"両方導入（約3.54GB：高品質pdd4 ＋ 超高速pdd2）","v5-pdd4 のみ導入（約1.78GB：高品質・GPU環境向け）","v5-pdd2 のみ導入（約1.78GB：超高速・CPU環境にもおすすめ）","今回は導入しない（v3のみ）"} : request["kind"]=="backend" ? new object[]{"対応完成品を用意して再開","このPC向けにビルド（任意）","中止"} : new object[]{"Chromeのみ","Firefoxのみ","ChromeとFirefoxの両方"});choices.SelectedIndex=request["kind"]=="installation"?1:request["kind"]=="pdd"?(defaultValue=="pdd4"?1:(defaultValue=="pdd2"?2:(defaultValue=="skip"?3:0))):0;
+                var ok=new Button {Name="continueSetup",Text="次へ",Left=330,Top=185,DialogResult=DialogResult.OK};
+                var cancel=new Button {Text="中止",Left=430,Top=185,DialogResult=DialogResult.Cancel};
+                form.Controls.AddRange(new Control[]{label,choices,ok,cancel});form.AcceptButton=ok;form.CancelButton=cancel;
+                if(form.ShowDialog()==DialogResult.OK)value=(request["kind"]=="installation" ? new[]{"resume","new","cancel"} : request["kind"]=="stable" ? new[]{"skip","prebuilt"} : request["kind"]=="pdd" ? new[]{"both","pdd4","pdd2","skip"} : request["kind"]=="backend" ? new[]{"obtain","build","cancel"} : new[]{"chrome","firefox","both"})[choices.SelectedIndex];
+            }
+        }
         File.WriteAllText(args[0]+".result",json.Serialize(new Dictionary<string,string>{{"value",value}}),new UTF8Encoding(false));
     }
 }

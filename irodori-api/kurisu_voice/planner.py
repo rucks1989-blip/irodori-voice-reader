@@ -48,8 +48,8 @@ def build_plan(text, profile=None, root=None, trace=None):
     for speaker_text, speaker_meta in split_speaker_segments(source, profile, root, profile.get("default_voice_path") or ""):
         if trace is not None:
             trace["speaker_segments"].append({"text": speaker_text, "meta": dict(speaker_meta)})
-        if split_strategy in {"v3", "v5_sref"}:
-            max_chars = max(1, int(profile.get("hard_max_chars") or profile.get("target_chars") or (240 if split_strategy == "v5_sref" else 120)))
+        if split_strategy in {"v3", "v5_sref", "v5_pdd"}:
+            max_chars = max(1, int(profile.get("hard_max_chars") or profile.get("target_chars") or (240 if split_strategy in {"v5_sref", "v5_pdd"} else 120)))
             for piece, reason in split_text_for_engine(
                 speaker_text.strip(),
                 max_chars,
