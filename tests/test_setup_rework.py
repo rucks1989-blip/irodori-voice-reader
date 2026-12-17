@@ -433,12 +433,15 @@ function Run($Exe,$Arguments){
 
 class PackageNameTests(unittest.TestCase):
     def test_readme_starts_with_a_direct_published_bundle_link(self):
-        intro=(ROOT/'README.md').read_text(encoding='utf8').split('## 一般ユーザー向けの導入手順',1)[0]
-        url='https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v0.1.0-private.2/default.zip'
+        readme=(ROOT/'README.md').read_text(encoding='utf8')
+        intro=readme.split('## 更新履歴',1)[0]
+        url='https://github.com/rucks1989-blip/irodori-voice-reader/archive/refs/heads/main.zip'
         self.assertIn(url,intro.splitlines()[2])
-        self.assertIn('これをダウンロードする.zip',intro.splitlines()[2])
-        self.assertIn('default.zip',intro)
+        self.assertIn('main.zip',intro)
         self.assertIn('setup.bat',intro)
+        self.assertIn('https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v1.2.33/IrodoriVoiceReader-Firefox-1.2.33-signed.xpi',intro)
+        self.assertIn('https://github.com/rucks1989-blip/irodori-voice-reader/releases/latest',intro)
+        self.assertNotIn('user-attachments/assets',readme)
 
     def test_only_bundle_name_and_utf8_checksums_change(self):
         package=(ROOT/'scripts/package-release.py').read_text(encoding='utf8')

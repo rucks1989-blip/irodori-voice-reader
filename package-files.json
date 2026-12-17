@@ -26,7 +26,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "f4af795c4bd355e589a68f05db122d7af6a9f444f5bb9b735180753fa8ebde90"
+      "sha256": "3e9096cd332428d16122cb73dfe68b81dc5bfd2ecf0ce4655f2a868e51e84c57"
     },
     {
       "path": "RELEASE_NOTES.md",
@@ -762,7 +762,7 @@
     },
     {
       "path": "tests/test_setup_rework.py",
-      "sha256": "2cc0a2fd84dc620ebb04e53354a934e7e0c390f18751ac9aa88c75d88831a7a6"
+      "sha256": "1b76fd310c0057adebe5a68ebd2c59841b1b20959d61ba0797b1ed7b86f60170"
     },
     {
       "path": "tests/test_speaker_delimiters.js",
