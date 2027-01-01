@@ -19,8 +19,11 @@ class AudioCppBackend(TTSBackend):
 
     def health(self):
         base = self.url.split("/v1/", 1)[0]
-        response = requests.get(base + "/health", timeout=3)
-        return response.ok
+        try:
+            response = requests.get(base + "/health", timeout=3)
+            return response.ok
+        except requests.RequestException:
+            return False
 
     def _safe_voice_path(self, voice_ref):
         path = Path(voice_ref).resolve()

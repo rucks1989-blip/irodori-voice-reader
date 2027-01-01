@@ -199,5 +199,155 @@ class IrodoriCpuServerTests(unittest.TestCase):
                 server.server_close()
 
 
+class HealthAndIntentRegressionTests(unittest.TestCase):
+    def test_audiocpp_health_returns_false_on_connection_error(self):
+        from unittest.mock import patch
+        from kurisu_voice.backends.audiocpp import AudioCppBackend
+
+        backend = AudioCppBackend("http://127.0.0.1:18091/v1/audio/speech", "irodori-500m-v3-q8")
+        with patch("kurisu_voice.backends.audiocpp.requests.get", side_effect=requests.ConnectionError("refused")):
+            self.assertFalse(backend.health())
+
+    def test_api_health_omitted_engine_falls_back_to_running_pdd_and_explicit_returns_503(self):
+        import urllib.error
+        import urllib.request
+        from unittest.mock import patch
+        import kurisu_voice_api as api
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), api.Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def get_json(path):
+            req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Host": f"127.0.0.1:{port}"})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    return resp.status, json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as err:
+                return err.code, json.loads(err.read().decode("utf-8"))
+
+        def fake_engine(profile_name=None, voice_id=None, speaker_tag_policy="profile", engine_name="standard"):
+            class _FakeBackend:
+                def health(self):
+                    return engine_name == "v5_pdd4_gpu"
+            class _FakeEngine:
+                backend = _FakeBackend()
+            return "default", _FakeEngine()
+
+        try:
+            with patch.object(api.STATE, "api", {"port": port, "max_input_chars": 4000}), \
+                 patch.object(api.STATE, "engine", side_effect=fake_engine):
+                code_omitted, body_omitted = get_json("/health")
+                self.assertEqual(code_omitted, 200)
+                self.assertEqual(body_omitted["engine"], "v5_pdd4_gpu")
+                self.assertTrue(body_omitted["backend_ready"])
+
+                code_std, body_std = get_json("/health?engine=standard")
+                self.assertEqual(code_std, 503)
+                self.assertEqual(body_std["engine"], "standard")
+                self.assertFalse(body_std["backend_ready"])
+
+                code_pdd, body_pdd = get_json("/health?engine=v5_pdd4_gpu")
+                self.assertEqual(code_pdd, 200)
+                self.assertEqual(body_pdd["engine"], "v5_pdd4_gpu")
+        finally:
+            server.shutdown()
+            server.server_close()
+
+    def test_standard_voices_includes_voice_caption_default_narrator(self):
+        from kurisu_voice.standard_voices import StandardVoiceRegistry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config" / "voices.json"
+            cfg.parent.mkdir(parents=True)
+            cfg.write_text(json.dumps({
+                "version": 1,
+                "voices": [{
+                    "id": "default-narrator",
+                    "name": "デフォルト（落ち着いた女性）",
+                    "managed_by": "irodori-voice-reader",
+                    "voice_caption": "落ち着いた女性ナレーター",
+                    "enabled": True,
+                }],
+                "disabled_auto_voices": [],
+            }, ensure_ascii=False), encoding="utf-8")
+            registry = StandardVoiceRegistry(root, cfg)
+            voices = registry.list(engine_name="standard")
+            self.assertEqual(len(voices), 1)
+            self.assertEqual(voices[0]["id"], "default-narrator")
+            self.assertEqual(voices[0]["type"], "voice_caption")
+            self.assertFalse(voices[0]["tts_supported"])
+            self.assertTrue(voices[0]["fileExists"])
+
+    def test_native_host_intent_recovery_vs_fresh_race_guard(self):
+        import time
+        from unittest.mock import patch
+
+        native_host_dir = API_ROOT.parent / "native-host"
+        sys.path.insert(0, str(native_host_dir))
+        try:
+            import irodori_native_host as nh
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "config").mkdir()
+                (root / "logs").mkdir()
+                config = {
+                    "root": root,
+                    "chrome_extension_id": "a" * 32,
+                    "firefox_extension_id": "irodori-voice-reader@local",
+                    "health_url": "http://127.0.0.1:18765/health",
+                    "backend_health_url": "http://127.0.0.1:18091/health",
+                    "v5_sref_backend_health_url": "http://127.0.0.1:18092/health",
+                    "backend_health_urls": {
+                        "v3": "http://127.0.0.1:18091/health",
+                        "v5_sref": "http://127.0.0.1:18092/health",
+                        "v5_pdd4_gpu": "http://127.0.0.1:18093/health",
+                        "v5_pdd4_cpu": "http://127.0.0.1:18094/health",
+                        "v5_pdd2_gpu": "http://127.0.0.1:18095/health",
+                        "v5_pdd2_cpu": "http://127.0.0.1:18096/health",
+                    },
+                    "v5_pdd_host": "127.0.0.1",
+                    "v5_pdd4_gpu_port": 18093,
+                    "v5_pdd4_cpu_port": 18094,
+                    "v5_pdd2_gpu_port": 18095,
+                    "v5_pdd2_cpu_port": 18096,
+                    "startup_timeout_seconds": 10.0,
+                    "startup_poll_interval_seconds": 0.25,
+                }
+                with patch.object(nh, "_native_log_dir", return_value=root / "logs"), \
+                     patch.object(nh, "_http_health", return_value={"running": False, "health": None}), \
+                     patch.object(nh, "_process_status", return_value=(False, None)), \
+                     patch.object(nh, "_launch_script_async", return_value={"state": "running", "pid": 9999}) as launch_mock:
+                    # 1. Stale "ready" (no updated_epoch) must NOT block extension_initialize
+                    nh._write_json_file(nh._engine_intent_path(), {
+                        "layout": "unified", "state": "ready", "engine": "v5_pdd4_gpu", "request_token": "old-tok"
+                    })
+                    res_ready_old = nh._start_unified_engine_async_unlocked(config, "standard", reason="extension_initialize")
+                    self.assertTrue(res_ready_old["ok"])
+
+                    # 2. Orphaned "starting" with dead PID must NOT block extension_initialize
+                    nh._write_json_file(nh._engine_intent_path(), {
+                        "layout": "unified", "state": "starting", "engine": "v5_pdd4_gpu",
+                        "request_token": "dead-tok", "startup_pid": 123456, "updated_epoch": time.time(),
+                    })
+                    res_dead_pid = nh._start_unified_engine_async_unlocked(config, "standard", reason="extension_initialize")
+                    self.assertTrue(res_dead_pid["ok"])
+                    self.assertEqual(launch_mock.call_count, 2)
+
+                    # 3. Very recent "ready" (within 5s) MUST still ignore stale extension_initialize
+                    nh._write_json_file(nh._engine_intent_path(), {
+                        "layout": "unified", "state": "ready", "engine": "v5_pdd4_gpu",
+                        "request_token": "fresh-tok", "updated_epoch": time.time(),
+                    })
+                    with self.assertRaises(RuntimeError) as ctx:
+                        nh._start_unified_engine_async_unlocked(config, "standard", reason="extension_initialize")
+                    self.assertIn("古いengine起動要求", str(ctx.exception))
+        finally:
+            if str(native_host_dir) in sys.path:
+                sys.path.remove(str(native_host_dir))
+
+
 if __name__ == "__main__":
     unittest.main()

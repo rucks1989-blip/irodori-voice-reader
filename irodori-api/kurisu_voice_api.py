@@ -779,9 +779,20 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/voices/state":
                 self._send_json(200, voice_state())
             elif path in {"/health", "/v1/health"}:
+                explicit_engine = bool((query.get("engine") or [""])[0].strip())
                 requested_engine = self._engine_name(query=query)
                 _, engine = STATE.engine(engine_name=requested_engine)
                 backend_ready = bool(engine.backend.health())
+                if not explicit_engine and not backend_ready:
+                    for candidate in ("v5_pdd4_gpu", "v5_pdd4_cpu", "v5_pdd2_gpu", "v5_pdd2_cpu", "v5_sref"):
+                        try:
+                            _, cand_engine = STATE.engine(engine_name=candidate)
+                            if cand_engine.backend.health():
+                                requested_engine = candidate
+                                backend_ready = True
+                                break
+                        except Exception:
+                            continue
                 self._send_json(200 if backend_ready else 503, {
                     "status": "ok" if backend_ready else "unavailable",
                     "backend": "speech.cpp" if requested_engine in V5_SPEECH_CPP_ENGINES else "audio.cpp",

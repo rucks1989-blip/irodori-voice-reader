@@ -671,23 +671,33 @@ def _stop_owned_engine_processes(config: dict, engine: str, *, include_api: bool
     v5_exe = _ps_literal(_resolve_v5_path(Path(config["root"]), config.get("v5_sref_executable"), "speech-cpp/bin/speech.exe"))
     v5_port = int(config.get("v5_sref_port") or 18092)
     pdd_exe = _ps_literal(_resolve_v5_path(Path(config["root"]), config.get("v5_pdd_executable"), "speech-cpp-v0.19.0/bin/speech.exe"))
+    pdd_cpu_exe = _ps_literal(_resolve_v5_path(Path(config["root"]), config.get("v5_pdd_cpu_executable"), "irodori-cpu/irodori-cpu.exe"))
+    pdd_cpu_script = _ps_literal(config["root"] / "irodori_cpu_server.py")
     if backend_group in PDD_BACKEND_GROUPS:
         pdd_ports = [int(config.get(ENGINE_DEFINITIONS[backend_group]["port_key"]) or ENGINE_DEFINITIONS[backend_group]["default_port"])]
     else:
         pdd_ports = [int(config.get(ENGINE_DEFINITIONS[g]["port_key"]) or ENGINE_DEFINITIONS[g]["default_port"]) for g in PDD_BACKEND_GROUPS]
     pdd_ports_literal = "@(" + ",".join(str(p) for p in pdd_ports) + ")"
+    cpu_pdd_ports = {
+        int(config.get("v5_pdd4_cpu_port") or ENGINE_DEFINITIONS["v5_pdd4_cpu"]["default_port"]),
+        int(config.get("v5_pdd2_cpu_port") or ENGINE_DEFINITIONS["v5_pdd2_cpu"]["default_port"]),
+    }
+    stop_pdd_cpu_exe = any(p in cpu_pdd_ports for p in pdd_ports)
     command = f"""
 $root = [IO.Path]::GetFullPath({root})
 $includeApi = {"$true" if include_api else "$false"}
 $stopV3 = {"$true" if stop_v3 else "$false"}
 $stopV5 = {"$true" if stop_v5 else "$false"}
 $stopPdd = {"$true" if stop_pdd else "$false"}
+$stopPddCpuExe = {"$true" if stop_pdd_cpu_exe else "$false"}
 $apiScript = {api_script}
 $backendConfig = {backend_config}
 $backendV3 = [IO.Path]::GetFullPath({backend_v3})
 $v5Exe = [IO.Path]::GetFullPath({v5_exe})
 $v5Port = {v5_port}
 $pddExe = [IO.Path]::GetFullPath({pdd_exe})
+$pddCpuExe = [IO.Path]::GetFullPath({pdd_cpu_exe})
+$pddCpuScript = [IO.Path]::GetFullPath({pdd_cpu_script})
 $pddPorts = {pdd_ports_literal}
 $items = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {{
     $line = [string]$_.CommandLine
@@ -699,6 +709,14 @@ $items = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-O
         foreach ($p in $pddPorts) {{
             if ($line -match "(?:^|\\s)--port\\s+$p(?:\\s|$)") {{ $pddMatch = $true; break }}
         }}
+    }}
+    if ($stopPdd -and -not $pddMatch -and $_.Name -in @('python.exe','pythonw.exe') -and $line.IndexOf($pddCpuScript, [StringComparison]::OrdinalIgnoreCase) -ge 0) {{
+        foreach ($p in $pddPorts) {{
+            if ($line -match "(?:^|\\s)--port\\s+$p(?:\\s|$)") {{ $pddMatch = $true; break }}
+        }}
+    }}
+    if ($stopPdd -and $stopPddCpuExe -and -not $pddMatch -and $_.ExecutablePath -and ([IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq $pddCpuExe)) {{
+        $pddMatch = $true
     }}
     $apiMatch -or $v3Match -or $v5Match -or $pddMatch
 }})
@@ -870,6 +888,7 @@ def load_config() -> dict:
     pdd2_gpu_port = int(runtime.get("v5_pdd2_gpu_port") or 18095)
     pdd2_cpu_port = int(runtime.get("v5_pdd2_cpu_port") or 18096)
     pdd_exe = str(_resolve_v5_path(root, runtime.get("v5_pdd_executable"), "speech-cpp-v0.19.0/bin/speech.exe"))
+    pdd_cpu_exe = str(_resolve_v5_path(root, runtime.get("v5_pdd_cpu_executable"), "irodori-cpu/irodori-cpu.exe"))
     pdd4_model = str(_resolve_v5_path(root, runtime.get("v5_pdd4_model"), "models/gguf/Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf"))
     pdd2_model = str(_resolve_v5_path(root, runtime.get("v5_pdd2_model"), "models/gguf/Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf"))
     has_pdd_runtime = any(
@@ -903,6 +922,7 @@ def load_config() -> dict:
         "v5_sref_model": v5_model,
         "v5_sref_port": v5_port,
         "v5_pdd_executable": pdd_exe,
+        "v5_pdd_cpu_executable": pdd_cpu_exe,
         "v5_pdd4_model": pdd4_model,
         "v5_pdd2_model": pdd2_model,
         "v5_pdd_host": pdd_host,
@@ -1459,6 +1479,31 @@ def _start_engine_async_unlocked(config: dict, engine: str, *, request_token: st
     }
 
 
+def _is_recent_or_active_intent(config: dict, intent: dict) -> bool:
+    """Return True only when another unified engine transition is genuinely active or just completed."""
+    if not isinstance(intent, dict) or intent.get("layout") != "unified":
+        return False
+    intent_engine = str(intent.get("engine") or "")
+    intent_state = str(intent.get("state") or "")
+    if intent_engine not in ENGINE_DEFINITIONS:
+        return False
+    if intent_state in {"switching", "starting"}:
+        active = _async_guard_is_active(_read_json_file(_async_state_path("standard"))) or _process_status(intent.get("startup_pid"))[0]
+        if not active:
+            return False
+        try:
+            return not engine_health(config, intent_engine)["running"]
+        except Exception:
+            return True
+    if intent_state == "ready":
+        try:
+            updated_epoch = float(intent.get("updated_epoch"))
+        except (TypeError, ValueError):
+            return False
+        return (time.time() - updated_epoch) < 5.0
+    return False
+
+
 def _start_unified_engine_async_unlocked(config: dict, requested: str, *, request_token: str = "", reason: str = "") -> dict:
     """Start the one API entrance without stopping/restarting for a mode switch."""
     requested = _engine_name(requested)
@@ -1471,7 +1516,7 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
             and intent.get("layout") == "unified"
             and intent_engine in ENGINE_DEFINITIONS
             and intent_engine != requested
-            and intent_state in {"switching", "starting", "ready"}):
+            and _is_recent_or_active_intent(config, intent)):
         log_event("unified_async_start_stale_request_ignored", engine=requested, reason=reason,
                   requested_engine=intent_engine, intent_state=intent_state)
         raise RuntimeError("古いengine起動要求を破棄しました。")
@@ -1488,6 +1533,7 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
             "layout": "unified", "state": "ready", "engine": requested,
             "request_token": request_token,
             "ready_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "updated_epoch": time.time(),
         })
         log_event("unified_engine_already_ready", engine=requested, reason=reason)
         return {"ok": True, **selected, "engine": requested, "currentEngine": requested,
@@ -1506,6 +1552,7 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
             "request_token": request_token,
             "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "startup_pid": previous.get("pid"), "startup_state": previous.get("state"),
+            "updated_epoch": time.time(),
         }
         _write_json_file(_engine_intent_path(), intent)
         log_event("unified_engine_start_reused", engine=requested, request_token=request_token,
@@ -1532,6 +1579,7 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
             "layout": "unified", "state": "failed", "engine": requested,
             "request_token": request_token, "error": str(error),
             "failed_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "updated_epoch": time.time(),
         })
         raise
     intent = {
@@ -1539,9 +1587,11 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
         "request_token": request_token,
         "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "startup_pid": launch.get("pid"), "startup_state": launch.get("state") or "starting",
+        "updated_epoch": time.time(),
     }
     if launch.get("state") == "ready":
-        intent.update({"state": "ready", "ready_at": datetime.now().astimezone().isoformat(timespec="seconds")})
+        intent.update({"state": "ready", "ready_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                       "updated_epoch": time.time()})
     _write_json_file(_engine_intent_path(), intent)
     return {
         "ok": True, "engine": requested, "label": definition["label"],
@@ -1706,6 +1756,7 @@ def switch_engine_async(config: dict, requested: str, request_token: str = "") -
                 "layout": "unified", "state": "ready", "engine": requested,
                 "request_token": request_token,
                 "ready_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "updated_epoch": time.time(),
             })
             log_event("unified_engine_selected", engine=requested, request_token=request_token,
                       endpoint=selected["endpoint"])
@@ -2473,7 +2524,8 @@ def handle(message: dict, config: dict) -> dict:
             and unified_intent.get("state") in {"switching", "starting"}
         )
         if engines[selected]["running"] and unified_intent.get("state") in {"switching", "starting"}:
-            unified_intent.update({"state": "ready", "ready_at": datetime.now().astimezone().isoformat(timespec="seconds")})
+            unified_intent.update({"state": "ready", "ready_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                                   "updated_epoch": time.time()})
             try:
                 _write_json_file(_engine_intent_path(), unified_intent)
             except OSError:

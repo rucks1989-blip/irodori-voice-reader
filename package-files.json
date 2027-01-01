@@ -386,7 +386,7 @@
     },
     {
       "path": "irodori-api/kurisu_voice/backends/audiocpp.py",
-      "sha256": "dd8ceee5086dfe8106230d24b2078139ef55ef36fd2795ed20092c853070932d"
+      "sha256": "a81ade4cfcab136ebafa7a165224e7ee118d90e5df419859c538e058803356c7"
     },
     {
       "path": "irodori-api/kurisu_voice/backends/base.py",
@@ -442,7 +442,7 @@
     },
     {
       "path": "irodori-api/kurisu_voice_api.py",
-      "sha256": "a7ee914219350de2f52a9999de82cd7b305c7b237b1f928e5dc7d28f2b9891ae"
+      "sha256": "2bf89b6e4b3defd3925002a6f9da7f7f7e8a02761d5088440cc2fb8e678635cd"
     },
     {
       "path": "irodori-api/kurisu_voice_stable_api.py",
@@ -522,7 +522,7 @@
     },
     {
       "path": "irodori-api/tests/test_irodori_cpu_backend.py",
-      "sha256": "f22be0799eae1446f17468093d69be406b6219d9e10bae7c9d9f912ad8e4ae66"
+      "sha256": "a63634a819bee070d0c21c038f01786ddcaf53abbb3bcf4419875dd5cec6dffb"
     },
     {
       "path": "irodori-api/tests/test_planner_boundaries.py",
@@ -558,7 +558,7 @@
     },
     {
       "path": "native-host/irodori_native_host.py",
-      "sha256": "4b7a5fa97d7ea4a2a37552700089392b4778178c898c1e6ad931726e2ca2ac26"
+      "sha256": "89752cc5b6e52359920547be7ec4a38d52b039619bbd2a1d1d01e8a322e6a84d"
     },
     {
       "path": "provenance.json",
@@ -654,7 +654,7 @@
     },
     {
       "path": "scripts/setup.ps1",
-      "sha256": "c409099dd8c2133cb050c3341fafa155ed09f87b42749c391ac2d08bef3c202a"
+      "sha256": "68578a9405d18b4f7733bb9fdd4629755b05906516c2615d451a0b5d1dcd07e6"
     },
     {
       "path": "scripts/stable-addon.ps1",

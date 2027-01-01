@@ -705,8 +705,9 @@ try{
         while([DateTime]::UtcNow -lt $deadline){Assert-SetupActive;$apiProcess.Refresh();if($apiProcess.HasExited){$tail=(Get-Content (Join-Path $StateRoot 'api.stderr.log') -Tail 16 -ErrorAction SilentlyContinue) -join "`r`n";throw "APIが起動中に終了しました。`r`n$tail"};try{$h=Invoke-RestMethod "http://127.0.0.1:$ApiPort/health" -TimeoutSec 2;if($h.status -eq 'ok'){$ready=$true;break}}catch{};Start-Sleep -Milliseconds 500}
         if(-not $ready){throw 'APIの接続を確認できませんでした。'}
         $list=Invoke-RestMethod "http://127.0.0.1:$ApiPort/voices" -TimeoutSec 5
-        if(@($list.voices).Count -gt 0){
-            $id=$list.voices[0].id
+        $v3Voices=@($list.voices | Where-Object { $_.tts_supported -ne $false })
+        if($v3Voices.Count -gt 0){
+            $id=$v3Voices[0].id
             foreach($engine in $enabledModes){
                 $wav=Join-Path $StateRoot "test-$engine.wav"
                 $body=@{text='こんにちは。音声の動作確認です。';voice=$id;engine=$engine;speaker_tag_policy='preserve'} | ConvertTo-Json
@@ -740,6 +741,10 @@ try{
         $retryNormal=$true
     }
     }while($retryNormal)
+    $voicesNow=Get-Content $voicesPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    if(($pdd4Installed -or $pdd2Installed) -and @($voicesNow.voices).Count -eq 0){
+        Save-Json $voicesPath @{version=1;voices=@(@{id='default-narrator';name='デフォルト（落ち着いた女性）';managed_by='irodori-voice-reader';voice_caption='落ち着いた女性ナレーター';enabled=$true});disabled_auto_voices=@()}
+    }
     if(($pdd4Installed -or $pdd2Installed) -and -not $Unattended){
         $hasGpuForPdd=[bool]($gpu.arch -or ($gpu.PSObject.Properties['vulkan'] -and $gpu.vulkan))
         $testPddMode=if($pdd2Installed){if($hasGpuForPdd){'v5_pdd2_gpu'}else{'v5_pdd2_cpu'}}else{if($hasGpuForPdd){'v5_pdd4_gpu'}else{'v5_pdd4_cpu'}}
