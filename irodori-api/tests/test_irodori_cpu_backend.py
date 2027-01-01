@@ -505,6 +505,55 @@ class HealthAndIntentRegressionTests(unittest.TestCase):
             if str(native_host_dir) in sys.path:
                 sys.path.remove(str(native_host_dir))
 
+    def test_sref_auto_drops_voice_stable_for_unmodified_speech_cpp(self):
+        from http.server import BaseHTTPRequestHandler
+        from kurisu_voice.backends import speech_cpp
+
+        received = []
+        wav_bytes = _make_wav_bytes()
+
+        class _StrictSrefHandler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                received.append(payload)
+                if "voice_stable" in payload:
+                    body = json.dumps({"error": {"message": "Unrecognized request argument supplied: voice_stable."}}).encode("utf-8")
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(wav_bytes)))
+                self.end_headers()
+                self.wfile.write(wav_bytes)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _StrictSrefHandler)
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1/audio/speech"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            backend = speech_cpp.SpeechCppBackend(url, mode="v5_sref", voice_stable=True)
+            out1 = backend.synthesize_chunk("テスト", options={"sref": "sref:9001"})
+            out2 = backend.synthesize_chunk("テスト2", options={"sref": "sref:9001"})
+            self.assertEqual(out1[:4], b"RIFF")
+            self.assertEqual(out2[:4], b"RIFF")
+            self.assertEqual(len(received), 3)
+            self.assertIn("voice_stable", received[0])
+            self.assertNotIn("voice_stable", received[1])
+            self.assertNotIn("voice_stable", received[2])
+        finally:
+            with speech_cpp._UNSUPPORTED_VOICE_STABLE_LOCK:
+                speech_cpp._UNSUPPORTED_VOICE_STABLE_URLS.discard(url)
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

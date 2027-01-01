@@ -35,6 +35,8 @@ _HTML_LIKE_TAG_RE = re.compile(r"</?([A-Za-z][A-Za-z0-9_:-]*)(?:\s+[^<>]*)?\s*/?
 _CLOSING_MARKS = frozenset("」』）】【)］｝\"'”’〕〉》]")
 _JP_SENTENCE_ENDERS = frozenset("。｡！？．")
 _ASCII_SENTENCE_ENDERS = frozenset(".!?")
+_UNSUPPORTED_VOICE_STABLE_URLS = set()
+_UNSUPPORTED_VOICE_STABLE_LOCK = threading.Lock()
 
 
 def normalize_voice_caption(value):
@@ -632,7 +634,7 @@ class SpeechCppBackend(TTSBackend):
         raise ValueError("v5-sref 用の Voice（sref / 参照WAV / Speaker Embedding）が指定されていません。")
 
     def _send_speech_request(self, build_payload, voice_ref, options):
-        for attempt in range(2):
+        for attempt in range(3):
             resolved_voice, kind = self._resolve_voice(voice_ref, options)
             payload = build_payload(resolved_voice, kind)
             response = requests.post(self.url, json=payload, timeout=self.timeout)
@@ -643,6 +645,10 @@ class SpeechCppBackend(TTSBackend):
                 except Exception:
                     pass
                 lower = detail.lower()
+                if response.status_code == 400 and "voice_stable" in payload and "unrecognized" in lower and "voice_stable" in lower:
+                    with _UNSUPPORTED_VOICE_STABLE_LOCK:
+                        _UNSUPPORTED_VOICE_STABLE_URLS.add(self.url)
+                    continue
                 if attempt == 0 and kind not in ("sref", "voice_caption") and response.status_code in (400, 404) and (
                     "voice" in lower or "not found" in lower or "unknown" in lower
                 ):
@@ -721,14 +727,17 @@ class SpeechCppBackend(TTSBackend):
         num_steps = int(options.get("num_steps", self.num_steps))
 
         def _build_sref(resolved_voice, _kind):
+            with _UNSUPPORTED_VOICE_STABLE_LOCK:
+                send_voice_stable = self.url not in _UNSUPPORTED_VOICE_STABLE_URLS
             payload = {
                 "input": str(text),
                 "voice": resolved_voice,
                 "response_format": "wav",
                 "duration_scale": duration_scale,
                 "steps": num_steps,
-                "voice_stable": voice_stable,
             }
+            if send_voice_stable:
+                payload["voice_stable"] = voice_stable
             if seed is not None:
                 payload["seed"] = int(seed)
             for key in ("cfg_scale_text", "cfg_scale_speaker", "cfg_scale_tag", "keep_tail"):

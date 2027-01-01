@@ -398,7 +398,7 @@
     },
     {
       "path": "irodori-api/kurisu_voice/backends/speech_cpp.py",
-      "sha256": "371389e17acece4d8a3d7e2a61d7f022a9bbb7f26de177521ce816169439d36d"
+      "sha256": "beb101d6d7dfeb7d81dd4b2704a1ef56348f0f01c0aedc18e154bdd1b7f82947"
     },
     {
       "path": "irodori-api/kurisu_voice/backends/standard_audiocpp.py",
@@ -526,7 +526,7 @@
     },
     {
       "path": "irodori-api/tests/test_irodori_cpu_backend.py",
-      "sha256": "966030c673a76caf5cff37a142ac66ce28a4be53f2633869f181e037c9ecb32e"
+      "sha256": "ef2c71168582d3034154cc7d62e8dbac2bfb8fa4d13ee9fb3e515a197a94f7b0"
     },
     {
       "path": "irodori-api/tests/test_planner_boundaries.py",
