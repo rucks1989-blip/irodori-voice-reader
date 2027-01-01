@@ -17,6 +17,11 @@ External components are not relicensed by this repository:
 - Irodori-TTS-500M-v3: https://huggingface.co/Aratako/Irodori-TTS-500M-v3 — MIT
   as declared by the model publisher. The model card includes restrictions on
   unauthorized impersonation, fraud and misinformation. Read the upstream card.
+- irodori-cpu / irodori-cpu-windows: https://github.com/nyosegawa/irodori-cpu
+  and https://github.com/ukr8b3g-cmyk/irodori-cpu-windows — Apache-2.0. Setup
+  downloads the pinned `v0.1.0` release ZIP (`Irodori-CPU-Windows-x64.zip`) and
+  verifies the complete SHA-256; binaries are not committed to this repository.
+  Requires an x64 CPU with AVX2/FMA/F16C (falls back to `speech.cpp` CPU if unavailable).
 - GGUF conversion: https://huggingface.co/audio-cpp/audio.cpp-gguf . The setup
   downloads the pinned revision and verifies the complete SHA-256; model files
   are not committed or attached to this repository's releases.

@@ -206,6 +206,23 @@
       "instructions": "GitHubの nyosegawa/speech.cpp v0.19.0 Releaseから speech-0.19.0-windows-x64-vulkan.zip（約21MB）を取得してください。展開せず「ファイルを指定する」→「参照」でZIPを選ぶと自動検証・配置します。"
     },
     {
+      "name": "Irodori-CPU-Windows-x64.zip",
+      "title": "Irodori CPU for Windows v0.1.0（irodori-cpu.exe AVX2高速エンジン）",
+      "version": "v0.1.0 / Windows x64 AVX2",
+      "purpose": "Irodori v5-pdd4 (CPU) / v5-pdd2 (CPU) 用の高速ネイティブCPU音声生成エンジン",
+      "artifactType": "完成済み実行ファイルZIP（irodori-cpu.exe 一式）",
+      "kind": "backend",
+      "role": "pdd-cpu",
+      "backend": "cpu",
+      "arch": "*",
+      "url": "https://github.com/ukr8b3g-cmyk/irodori-cpu-windows/releases/download/v0.1.0/Irodori-CPU-Windows-x64.zip",
+      "pageUrl": "https://github.com/ukr8b3g-cmyk/irodori-cpu-windows/releases/tag/v0.1.0",
+      "sha256": "044659c0ffe3cf49f13d323095afe57e3ac9a80130839c419c7581fde5c8da4a",
+      "bytes": 707111,
+      "searchWords": "ukr8b3g-cmyk irodori-cpu-windows v0.1.0 Irodori-CPU-Windows-x64.zip",
+      "instructions": "GitHubの ukr8b3g-cmyk/irodori-cpu-windows v0.1.0 Releaseから Irodori-CPU-Windows-x64.zip（約0.7MB）を取得してください。展開せず「ファイルを指定する」→「参照」でZIPを選ぶと自動検証・配置します。"
+    },
+    {
       "name": "audio-cpp-stable-cuda-sm86-x64.zip",
       "title": "声質安定対応 CUDA sm86 完成品",
       "version": "e12fc743ccb294753dcdced0be7778c76a178f95",

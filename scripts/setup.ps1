@@ -103,10 +103,13 @@ function Set-Step([string]$Name){
     Save-Json $statePath @{version=$manifest.version;step=$Name;error='';completed=$false}
 }
 function Find-BackendAsset([string]$Kind,[string]$Arch){
-    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (-not $_.PSObject.Properties['role'] -or $_.role -notin @('stable','pdd')) -and $_.backend -eq $Kind -and ($Kind -eq 'cpu' -or $_.arch -eq '*' -or $_.arch -eq $Arch)}) | Select-Object -First 1
+    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (-not $_.PSObject.Properties['role'] -or $_.role -notin @('stable','pdd','pdd-cpu')) -and $_.backend -eq $Kind -and ($Kind -eq 'cpu' -or $_.arch -eq '*' -or $_.arch -eq $Arch)}) | Select-Object -First 1
 }
 function Find-PddBackendAsset {
     return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (Get-DownloadProperty $_ 'role') -eq 'pdd'}) | Select-Object -First 1
+}
+function Find-PddCpuBackendAsset {
+    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (Get-DownloadProperty $_ 'role') -eq 'pdd-cpu'}) | Select-Object -First 1
 }
 function Find-FreePortBlock([int]$Start,[int]$Count=4){
     for($candidate=$Start;$candidate -lt ($Start+500);$candidate++){
@@ -143,6 +146,7 @@ function Write-PddConfiguration([string]$ApiDir,[int]$PddBasePort=18093,[bool]$P
     Set-DefaultProperty $runtimeObj 'v5_pdd_start_script' 'start_speech_v5_pdd.ps1'
     Set-DefaultProperty $runtimeObj 'v5_pdd_stop_script' 'stop_speech_v5_pdd.ps1'
     Set-DefaultProperty $runtimeObj 'v5_pdd_executable' 'speech-cpp-v0.19.0\bin\speech.exe'
+    Set-DefaultProperty $runtimeObj 'v5_pdd_cpu_executable' 'irodori-cpu\irodori-cpu.exe'
     Set-DefaultProperty $runtimeObj 'v5_pdd4_model' 'models\gguf\Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf'
     Set-DefaultProperty $runtimeObj 'v5_pdd2_model' 'models\gguf\Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf'
     Set-DefaultProperty $runtimeObj 'v5_pdd_host' '127.0.0.1'
@@ -240,6 +244,23 @@ function Install-PddRuntime {
         New-Item -ItemType Directory -Force -Path $pddBinDir | Out-Null
         Expand-Download $pddArchive $pddAsset $pddBinDir $venv
     }else{Write-Host '導入済みの speech.cpp v0.19.0 を再利用します。'}
+    $pddCpuAsset=Find-PddCpuBackendAsset
+    if($pddCpuAsset){
+        $pddCpuDir=Join-Path $api 'irodori-cpu'
+        $pddCpuExe=Join-Path $pddCpuDir 'irodori-cpu.exe'
+        if(-not(Test-Path -LiteralPath $pddCpuExe -PathType Leaf)){
+            try{
+                $pddCpuArchive=Get-Asset $pddCpuAsset
+                New-Item -ItemType Directory -Force -Path $pddCpuDir | Out-Null
+                Expand-Download $pddCpuArchive $pddCpuAsset $pddCpuDir $venv
+                if(-not(Test-Path -LiteralPath $pddCpuExe -PathType Leaf)){
+                    Write-Host 'irodori-cpu.exe が展開後に見つからないため、CPU モードは speech.cpp へフォールバックします。' -ForegroundColor Yellow
+                }
+            }catch{
+                Write-Host ('irodori-cpu の追加取得をスキップし、CPU モードは speech.cpp を使用します: '+$_.Exception.Message) -ForegroundColor Yellow
+            }
+        }else{Write-Host '導入済みの irodori-cpu を再利用します。'}
+    }
     New-Item -ItemType Directory -Force -Path $pddModelsDir | Out-Null
     if($want4){
         $sel4=''
@@ -291,6 +312,7 @@ function Write-Guide([bool]$VoiceReady,[switch]$Reused){
 <li><strong>2段階エンジン選択</strong>：サイドバー／詳細設定で「Irodori v3 / v5-pdd4 / v5-pdd2」を選び、v5-pdd系では実行デバイス（GPU / CPU）を切り替えられます（VRAM節約のため他エンジンは自動終了します）。</li>
 <li><strong>Voice Caption（声質テキスト指定）</strong>：詳細設定のVoice管理で種別に「Voice Caption」を選ぶと、参照WAVなしで声質・話し方を登録でき、入力欄下の「▶ 試聴」ボタンで事前試聴できます。</li>
 <li><strong>コーデックデコーダ設定</strong>：詳細設定の「コーデックデコーダ」は既定 <code>auto</code>（GPU: <code>w768-48k</code> / CPU: <code>w384-48k</code>）です。好みに応じて <code>original</code> などへ再起動なしで変更できます。</li>
+<li><strong>高速 CPU エンジン（irodori-cpu）</strong>：v5-pdd4 / v5-pdd2 の CPU モードでは、導入済みの <code>irodori-cpu.exe</code>（AVX2 対応）が自動的に使用されます（非対応環境では <code>speech.cpp</code> CPU へ自動フォールバック）。</li>
 </ul></section>
 '@
     $xpiUrlVar=Get-Variable -Name FirefoxXpiUrl -ValueOnly -ErrorAction SilentlyContinue

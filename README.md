@@ -60,7 +60,7 @@
 - **ChatGPT・Gemini・Muse 対応**：AI チャットの新しい回答を自動検出して読み上げ（選択範囲の手動読み上げは同じ範囲でも連続して再生成・試聴可能）。
 - **Irodori v5-pdd4 / v5-pdd2（GPU / CPU 4 モード）**：
   - 公式 `speech.cpp v0.19.0` による 4 ステップ（`v5-pdd4`）・2 ステップ（`v5-pdd2`）蒸留モデルに対応。
-  - NVIDIA GPU に加え AMD / Intel などの **Vulkan 対応 GPU** でも GPU モードが動作し、CPU のみ環境でも `v5-pdd2 (CPU)` で実用的に利用できます。
+  - NVIDIA GPU に加え AMD / Intel などの **Vulkan 対応 GPU** でも GPU モードが動作し、CPU のみ環境でも高速ネイティブエンジン **`irodori-cpu`（AVX2 対応）** により `v5-pdd4 (CPU)` / `v5-pdd2 (CPU)` が高速に動作します（非対応環境では `speech.cpp` CPU へ自動フォールバック）。
   - サイドバー／詳細設定を **メイン系統（`Irodori v3` / `v5-sref` / `v5-pdd4` / `v5-pdd2`）＋ 動的サブトグル（GPU / CPU または声質安定）** の 2 段階 UI へ整理し、3 バイナリ完全排他制御により切替時に使わない側を終了して VRAM を自動解放します。
 - **Voice Caption（声質テキスト指定）＆ フォーム内試聴**：
   - 参照 WAV なしで声質や話し方の説明テキストだけで話者を登録・編集でき、定番プリセットチップの挿入や登録フォーム内での **▶ 試聴 / ⏹ 停止**（`/v1/preview/caption`）が行えます。

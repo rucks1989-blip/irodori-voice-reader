@@ -13590,6 +13590,44 @@
           "sha256": "48fd5f92e91ab8b67bb71881b5a85c96f9d770fde4911aa6bbb313c81653a44a"
         }
       }
+    },
+    "044659c0ffe3cf49f13d323095afe57e3ac9a80130839c419c7581fde5c8da4a": {
+      "name": "Irodori-CPU-Windows-x64.zip",
+      "rootPrefix": "",
+      "files": {
+        "Irodori.exe": {
+          "bytes": 35328,
+          "sha256": "52fdc41aaaf0ff96aeba50e91831d37c930279290e01f6472a58890aa8f1daf0"
+        },
+        "LICENSE": {
+          "bytes": 11341,
+          "sha256": "36dbd4235ba07efde1f88e70f553403b04a0d964892d21afbcdb28f41bcd3bd8"
+        },
+        "NOTICE.md": {
+          "bytes": 2470,
+          "sha256": "aa085f76a6257ee3f2653824d0ab72cc90745ebea0906d1e0b14a2d33fb1eb98"
+        },
+        "README.md": {
+          "bytes": 7292,
+          "sha256": "12d947b8d0652752668098b39ee01c551e776ce43d8412ba04b91cbb9b8844bd"
+        },
+        "Setup.ps1": {
+          "bytes": 2190,
+          "sha256": "2f47ed920fcf06dedcf59d9de07dd0f6315e18785e3b7146b4767e3b6609b6fc"
+        },
+        "UNICODE-LICENSE.txt": {
+          "bytes": 1995,
+          "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+        },
+        "irodori-cpu.exe": {
+          "bytes": 1767424,
+          "sha256": "a3c248e8d88e419b37df615b0553932e89a8b490a0285ca4a2cedf87cbec687f"
+        },
+        "models.json": {
+          "bytes": 356,
+          "sha256": "6ad763e0c476c0fa90207e5e1a22a2fe2c48a49d5b8bcfa398ab52d5cce2b24a"
+        }
+      }
     }
   }
 }

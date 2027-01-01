@@ -21,26 +21,6 @@
       "sha256": "bfe56442a9e00cb8569ba9fd15de9cd06ae07c2b1d83fbee9625d511a268dee2"
     },
     {
-      "path": "LICENSE",
-      "sha256": "1e03f5b076c45c184838f0831ebd953c625255f986e919b46646d05264fa5343"
-    },
-    {
-      "path": "README.md",
-      "sha256": "3e9096cd332428d16122cb73dfe68b81dc5bfd2ecf0ce4655f2a868e51e84c57"
-    },
-    {
-      "path": "RELEASE_NOTES.md",
-      "sha256": "dac7d03ccfcb01d723181f239669ca7ce23318f905b6a6e5e1a2b83d1cf0cc64"
-    },
-    {
-      "path": "THIRD_PARTY_NOTICES.md",
-      "sha256": "a1f76d502cf5b758d1694a52013db4fbbaaa8cf7ce52bab8528d271406763fca"
-    },
-    {
-      "path": "audio-cpp-patch/README.md",
-      "sha256": "c0f7bed818c007d58ea0b670b2ccd92221ca6d29a6ab2a59f1bb76a068fa3928"
-    },
-    {
       "path": "audio-cpp-patch/apply_shared_session_patch.py",
       "sha256": "ab048b18864c05e6afe795b326e7672ec8ab771608fffb7df6fcd2648f234a07"
     },
@@ -49,12 +29,12 @@
       "sha256": "804cb62fb142941f11a7e8ccdcf358486e65e2134ad937c0ec7f95e908e1b2b1"
     },
     {
-      "path": "audio-cpp-patch/speaker_embedding_loader.inc",
-      "sha256": "39aded225d0e58834a5069de1de8007316b6254980f3e833ad35daf878201d4b"
+      "path": "audio-cpp-patch/README.md",
+      "sha256": "c0f7bed818c007d58ea0b670b2ccd92221ca6d29a6ab2a59f1bb76a068fa3928"
     },
     {
-      "path": "audio-cpp-stable-patch/README.md",
-      "sha256": "e498ac93a18b086c5e0471809c8bb935a6e4c45618ffb4d1f39c8f4dbb4b7238"
+      "path": "audio-cpp-patch/speaker_embedding_loader.inc",
+      "sha256": "39aded225d0e58834a5069de1de8007316b6254980f3e833ad35daf878201d4b"
     },
     {
       "path": "audio-cpp-stable-patch/added-files/include/engine/models/irodori_tts/audio_quality.h",
@@ -83,6 +63,10 @@
     {
       "path": "audio-cpp-stable-patch/added-files/tests/unittests/test_irodori_audio_quality.cpp",
       "sha256": "12adb68f1be030fa8e36fc0e4339d6bf8e8e3a8af06cf75c4ef447def11dcb8d"
+    },
+    {
+      "path": "audio-cpp-stable-patch/README.md",
+      "sha256": "e498ac93a18b086c5e0471809c8bb935a6e4c45618ffb4d1f39c8f4dbb4b7238"
     },
     {
       "path": "audio-cpp-stable-patch/speaker-embedding-dump.patch",
@@ -206,7 +190,7 @@
     },
     {
       "path": "distribution.json",
-      "sha256": "399b653c169ae96f4e57f9d833e5cad39c332c0595b6b4e24da06965fb92a571"
+      "sha256": "748d0779792d7a0bb5aab16a9ab20ac75d7c4668fa5369e744decc10f3d2e4c1"
     },
     {
       "path": "docs/browser-install.md",
@@ -385,6 +369,10 @@
       "sha256": "f862685685c0ed0668a4cd0357b21dc0cbd14f0de55dc97a08c423f13d74f71a"
     },
     {
+      "path": "irodori-api/irodori_cpu_server.py",
+      "sha256": "b51d24b9b24fd5be678f101443a3e2ceb8277262719f971363cc8b70156631bc"
+    },
+    {
       "path": "irodori-api/kurisu_voice/__init__.py",
       "sha256": "97846638b8ddf6eb9e70a93adc9d24014f5a4f035d43368030634fed1962f685"
     },
@@ -486,7 +474,7 @@
     },
     {
       "path": "irodori-api/start_speech_v5_pdd.ps1",
-      "sha256": "b19df217949095fbf1646f16de3ae327ea099e93c836d0eaacfa1676ac469d4f"
+      "sha256": "ac5ffdf37eb36f96b90eeb9097ece83913ce1afa933cabdb4139173faa64660e"
     },
     {
       "path": "irodori-api/start_speech_v5_sref.ps1",
@@ -514,7 +502,7 @@
     },
     {
       "path": "irodori-api/stop_speech_v5_pdd.ps1",
-      "sha256": "bdcbc9a6bd8529c56d30630fa81d077ebdcaa3c157f8e6932060f4746b101857"
+      "sha256": "e1a22ce880e5f1eeae706bc33df43df7e8427bd94bc8a79512ff49999ac106cc"
     },
     {
       "path": "irodori-api/stop_speech_v5_sref.ps1",
@@ -531,6 +519,10 @@
     {
       "path": "irodori-api/tests/test_execution_device.py",
       "sha256": "d32c0b52309080f0d47933835c2a18479abffb16b792b03e32f4c337d4fe6fdc"
+    },
+    {
+      "path": "irodori-api/tests/test_irodori_cpu_backend.py",
+      "sha256": "f22be0799eae1446f17468093d69be406b6219d9e10bae7c9d9f912ad8e4ae66"
     },
     {
       "path": "irodori-api/tests/test_planner_boundaries.py",
@@ -557,6 +549,10 @@
       "sha256": "f1268d4d744a732ef2a2ac43577b5c22df5b7bdf697985c6f310fc4626cea7e8"
     },
     {
+      "path": "LICENSE",
+      "sha256": "1e03f5b076c45c184838f0831ebd953c625255f986e919b46646d05264fa5343"
+    },
+    {
       "path": "native-host/chrome_native_host.py",
       "sha256": "e3a9df2cedf6f094cdb617129c9300bb491d6c2866292fbf72aba0d18b2369b7"
     },
@@ -567,6 +563,14 @@
     {
       "path": "provenance.json",
       "sha256": "0c5e9c6551161894a8217a64d19920b58370afc9eb567c8fc5d846de2f3966d0"
+    },
+    {
+      "path": "README.md",
+      "sha256": "2191bbf480c66de42edc91e724880eec073906a7aee834c39af1cf7648673f01"
+    },
+    {
+      "path": "RELEASE_NOTES.md",
+      "sha256": "dac7d03ccfcb01d723181f239669ca7ce23318f905b6a6e5e1a2b83d1cf0cc64"
     },
     {
       "path": "scripts/add-stable.ps1",
@@ -594,7 +598,7 @@
     },
     {
       "path": "scripts/download-catalog.json",
-      "sha256": "6beb7b679d544695c0102fdc1a2545cb0c86eb836e3775e3e448074d644aead2"
+      "sha256": "45575ad46014a4c7d26d5198206e7e856280f804973305b8b1041633c0b36ceb"
     },
     {
       "path": "scripts/download-file.py",
@@ -610,7 +614,7 @@
     },
     {
       "path": "scripts/import-download.py",
-      "sha256": "5efadae9e65168aff9e72f5de055f08d8fa19a29aadb6494a2b0cc7d1258a8c3"
+      "sha256": "1007ebd8fc88a7fd4492bd8f178973cec69d1f3dbd345d2f89a74be0fba86e25"
     },
     {
       "path": "scripts/install-files.ps1",
@@ -650,7 +654,7 @@
     },
     {
       "path": "scripts/setup.ps1",
-      "sha256": "3424938306685c1d04deae6574ea561a0600e764dc0d95487760597151039202"
+      "sha256": "c409099dd8c2133cb050c3341fafa155ed09f87b42749c391ac2d08bef3c202a"
     },
     {
       "path": "scripts/stable-addon.ps1",
@@ -730,7 +734,7 @@
     },
     {
       "path": "tests/test_distribution.py",
-      "sha256": "96a71d11b0774cfe84c68c3e59ea6f4946882d6707e0b3642e61ca1e07226834"
+      "sha256": "afc570fe9edab80cd55595949b509fa9d7dee05ec5fe37aef06a6900574da352"
     },
     {
       "path": "tests/test_download_ui.ps1",
@@ -801,7 +805,11 @@
       "sha256": "ac3186e20b7dc3dcada0d051a93fd31867cdf427cfb0f6b4548718aeb28f56f6"
     },
     {
-      "path": "声質安定版追加する.bat",
+      "path": "THIRD_PARTY_NOTICES.md",
+      "sha256": "373194a2bc52691a9993b83275716f2b8fba46dbffc328af1837221a3614e64b"
+    },
+    {
+      "path": "\u58f0\u8cea\u5b89\u5b9a\u7248\u8ffd\u52a0\u3059\u308b.bat",
       "sha256": "d0618504a677ccf84f8f8d7239e68d559f9fc5cafe895acc5b0f7970d88d5557"
     }
   ]

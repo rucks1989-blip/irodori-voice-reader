@@ -69,6 +69,20 @@ switch ($selectedMode) {
 }
 
 $exe = Resolve-Configured $runtimeConfig.v5_pdd_executable "speech-cpp-v0.19.0\bin\speech.exe"
+$irodoriCpuExe = Resolve-Configured $runtimeConfig.v5_pdd_cpu_executable "irodori-cpu\irodori-cpu.exe"
+$irodoriCpuServer = Join-Path $root "irodori_cpu_server.py"
+$venvPython = Join-Path $root ".venv\Scripts\python.exe"
+$useIrodoriCpu = $false
+if ($device -eq "cpu" -and (Test-Path -LiteralPath $irodoriCpuExe -PathType Leaf) -and (Test-Path -LiteralPath $irodoriCpuServer -PathType Leaf) -and (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
+    try {
+        & $irodoriCpuExe --version *> $null
+        if ($LASTEXITCODE -eq 0) {
+            $useIrodoriCpu = $true
+        }
+    } catch {
+        $useIrodoriCpu = $false
+    }
+}
 $bindHost = if ([string]::IsNullOrWhiteSpace($runtimeConfig.v5_pdd_host)) { "127.0.0.1" } else { [string]$runtimeConfig.v5_pdd_host }
 $defaultDecoder = if ($device -eq "cpu") { "w384-48k" } else { "w768-48k" }
 $rawDecoder = if (-not [string]::IsNullOrWhiteSpace($runtimeConfig.v5_pdd_codec_decoder)) {
@@ -128,7 +142,13 @@ Start-Sleep -Milliseconds 500
 function Test-SameSpeechExe([object]$process) {
     if ($null -eq $process -or [string]::IsNullOrWhiteSpace($process.ExecutablePath)) { return $false }
     try {
-        return ([IO.Path]::GetFullPath($process.ExecutablePath) -eq $exe)
+        $actual = [IO.Path]::GetFullPath($process.ExecutablePath)
+        if ($actual -eq $exe) { return $true }
+        $line = [string]$process.CommandLine
+        if (($actual -eq $venvPython -or $actual -match '(?i)\\python\.exe$') -and $line.IndexOf($irodoriCpuServer, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            return $true
+        }
+        return $false
     } catch {
         return $false
     }
@@ -181,29 +201,51 @@ if (Test-SpeechServer) {
     return
 }
 
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-    throw "v5-pdd 実行ファイルが見つかりません: $exe"
+if ($useIrodoriCpu) {
+    if (-not (Test-Path -LiteralPath $model -PathType Leaf)) {
+        throw "v5-pdd GGUF モデルが見つかりません: $model"
+    }
+    $cpuCacheDir = Join-Path $root "cache\irodori_cpu_voices"
+    New-Item -ItemType Directory -Force -Path $cpuCacheDir | Out-Null
+    $argList = @(
+        ('"' + $irodoriCpuServer + '"'),
+        "--exe", ('"' + $irodoriCpuExe + '"'),
+        "--model", ('"' + $model + '"'),
+        "--host", $bindHost,
+        "--port", [string]$port,
+        "--codec-decoder", $codecDecoder,
+        "--cache-dir", ('"' + $cpuCacheDir + '"')
+    )
+    $launchExe = $venvPython
+    $launchWorkDir = $root
+    $engineTag = "irodori-cpu"
+} else {
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        throw "v5-pdd 実行ファイルが見つかりません: $exe"
+    }
+    if (-not (Test-Path -LiteralPath $model -PathType Leaf)) {
+        throw "v5-pdd GGUF モデルが見つかりません: $model"
+    }
+    $argList = @(
+        "serve",
+        ('"' + $model + '"'),
+        "--host", $bindHost,
+        "--port", [string]$port,
+        "--device", $device
+    )
+    if ($noWarmup) {
+        $argList += "--no-warmup"
+    }
+    $argList += @("--codec-decoder", $codecDecoder)
+    $launchExe = $exe
+    $launchWorkDir = Split-Path $exe
+    $engineTag = "speech.cpp"
 }
-if (-not (Test-Path -LiteralPath $model -PathType Leaf)) {
-    throw "v5-pdd GGUF モデルが見つかりません: $model"
-}
-
-$argList = @(
-    "serve",
-    ('"' + $model + '"'),
-    "--host", $bindHost,
-    "--port", [string]$port,
-    "--device", $device
-)
-if ($noWarmup) {
-    $argList += "--no-warmup"
-}
-$argList += @("--codec-decoder", $codecDecoder)
 
 $process = Start-Process `
-    -FilePath $exe `
+    -FilePath $launchExe `
     -ArgumentList $argList `
-    -WorkingDirectory (Split-Path $exe) `
+    -WorkingDirectory $launchWorkDir `
     -RedirectStandardOutput (Join-Path $runtimeDir "stdout.log") `
     -RedirectStandardError (Join-Path $runtimeDir "stderr.log") `
     -WindowStyle Hidden `
@@ -215,7 +257,8 @@ try {
     $record = @{
         pid = $process.Id
         createdUtc = $identity.CreationDate.ToUniversalTime().ToString('o')
-        executable = $exe
+        executable = $launchExe
+        engine = $engineTag
         model = $model
         port = $port
         mode = $selectedMode
@@ -228,7 +271,7 @@ try {
 $deadline = [DateTime]::UtcNow.AddSeconds(120)
 while ([DateTime]::UtcNow -lt $deadline) {
     if (Test-SpeechServer) {
-        Write-Host "[speech.cpp] $selectedMode server is ready (port=$port, device=$device, decoder=$codecDecoder, model=$(Split-Path $model -Leaf), pid=$($process.Id))."
+        Write-Host "[$engineTag] $selectedMode server is ready (port=$port, device=$device, decoder=$codecDecoder, model=$(Split-Path $model -Leaf), pid=$($process.Id))."
         return
     }
     if ($process.HasExited) {
