@@ -10,7 +10,7 @@
     },
     {
       "path": ".github/workflows/build-v5-sref-runtime.yml",
-      "sha256": "20da1b434c468e1a46e1e61285ed27f1fa3666ea71cc7f803ac5b39e21f2062d"
+      "sha256": "65b57fe8d36bc4776b991330d256e226225a9b2bf48749b880799c1f4f24860a"
     },
     {
       "path": ".github/workflows/check.yml",
@@ -194,7 +194,7 @@
     },
     {
       "path": "distribution.json",
-      "sha256": "748d0779792d7a0bb5aab16a9ab20ac75d7c4668fa5369e744decc10f3d2e4c1"
+      "sha256": "adc0d9568cb3db7425a3340a4095b82c70ffb066ec7ea764b54bbd0aad2ef808"
     },
     {
       "path": "docs/browser-install.md",
@@ -570,7 +570,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "2191bbf480c66de42edc91e724880eec073906a7aee834c39af1cf7648673f01"
+      "sha256": "c632d1d1dcd3bea9b48b00a290c6439db342bb854053466d5fc7339aa9c77fe7"
     },
     {
       "path": "RELEASE_NOTES.md",
@@ -602,7 +602,7 @@
     },
     {
       "path": "scripts/download-catalog.json",
-      "sha256": "45575ad46014a4c7d26d5198206e7e856280f804973305b8b1041633c0b36ceb"
+      "sha256": "e3c95928b36da4d61744e5923990c4687d207c63737fe3f94f0957a4e18d7f05"
     },
     {
       "path": "scripts/download-file.py",
@@ -658,7 +658,7 @@
     },
     {
       "path": "scripts/setup.ps1",
-      "sha256": "68578a9405d18b4f7733bb9fdd4629755b05906516c2615d451a0b5d1dcd07e6"
+      "sha256": "400c27eeba8cbc1211bcb22b588a87b3e4a1b48c709d5cafe5b71952f3f5eb6e"
     },
     {
       "path": "scripts/stable-addon.ps1",
@@ -738,7 +738,7 @@
     },
     {
       "path": "tests/test_distribution.py",
-      "sha256": "afc570fe9edab80cd55595949b509fa9d7dee05ec5fe37aef06a6900574da352"
+      "sha256": "932c2949cdd949aa3e8eaff80a136d4a8725eae1b7d84c5b3ef1a0aaead45056"
     },
     {
       "path": "tests/test_download_ui.ps1",
@@ -810,7 +810,7 @@
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
-      "sha256": "373194a2bc52691a9993b83275716f2b8fba46dbffc328af1837221a3614e64b"
+      "sha256": "6e0241e308c1d2c7e9fd94e92b8e09ba7915686bda06734dc7abd703604d9875"
     },
     {
       "path": "\u58f0\u8cea\u5b89\u5b9a\u7248\u8ffd\u52a0\u3059\u308b.bat",

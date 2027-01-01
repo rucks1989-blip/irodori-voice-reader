@@ -13628,6 +13628,32 @@
           "sha256": "6ad763e0c476c0fa90207e5e1a22a2fe2c48a49d5b8bcfa398ab52d5cce2b24a"
         }
       }
+    },
+    "fd6f8ba4ad09cdbe401f0d3bb739d252eba1a9cdd63e8ffd86cf62d49f19790d": {
+      "name": "speech-0.15.1-sref-windows-x64-vulkan.zip",
+      "rootPrefix": "",
+      "files": {
+        "LICENSE": {
+          "bytes": 1088,
+          "sha256": "b8eb924f1f96fd88ce31e5875fe6640f3a513f5040acc21d8b85079a389cf572"
+        },
+        "speech.dll": {
+          "bytes": 45961216,
+          "sha256": "1ac3ecee9365d8a1831795623fa8e644d753efcdc4a03637dc6c8529a78d615b"
+        },
+        "speech.exe": {
+          "bytes": 47718912,
+          "sha256": "862d71279a1e1de74bf8d421195cf98d00242e6e377086fdf61e0416a6b68fca"
+        },
+        "speech.h": {
+          "bytes": 97639,
+          "sha256": "7ca859a6ea510d65c685b693ed63000fc2dfc097e42a9975b3e49a65e84f5ab2"
+        },
+        "speech.lib": {
+          "bytes": 36494,
+          "sha256": "ed9df251ab0afd18be375eeef4e3c5df179dad2dc9a70cba6874bcfbc780c09c"
+        }
+      }
     }
   }
 }

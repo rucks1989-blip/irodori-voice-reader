@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([string]$InstallRoot='',[switch]$CheckOnly,[ValidateSet('auto','cpu','cuda')][string]$Backend='auto',[switch]$NewEnvironment,[ValidateSet('prompt','chrome','firefox','both')][string]$Browsers='prompt',[switch]$Unattended,[string]$ModelPath='',[string]$ReferenceWav='',[switch]$NoOpenGuide,[string]$BackendDirectory='', [ValidateSet('prompt','skip','prebuilt','build')][string]$StableMode='prompt',[string]$StableBackendDirectory='', [ValidateSet('prompt','skip','pdd4','pdd2','both')][string]$PddMode='prompt',[string]$Pdd4ModelPath='',[string]$Pdd2ModelPath='', [string]$SessionDirectory='', [switch]$Repair)
+param([string]$InstallRoot='',[switch]$CheckOnly,[ValidateSet('auto','cpu','cuda')][string]$Backend='auto',[switch]$NewEnvironment,[ValidateSet('prompt','chrome','firefox','both')][string]$Browsers='prompt',[switch]$Unattended,[string]$ModelPath='',[string]$ReferenceWav='',[switch]$NoOpenGuide,[string]$BackendDirectory='', [ValidateSet('prompt','skip','prebuilt','build')][string]$StableMode='prompt',[string]$StableBackendDirectory='', [ValidateSet('prompt','skip','pdd4','pdd2','both')][string]$PddMode='prompt',[string]$Pdd4ModelPath='',[string]$Pdd2ModelPath='', [ValidateSet('prompt','skip','install')][string]$SrefMode='prompt',[string]$SrefModelPath='', [string]$SessionDirectory='', [switch]$Repair)
 . (Join-Path $PSScriptRoot 'common.ps1')
 . (Join-Path $PSScriptRoot 'install-files.ps1')
 . (Join-Path $PSScriptRoot 'browser-setup.ps1')
@@ -14,7 +14,7 @@ if($SessionDirectory){$SessionRoot=Assert-LocalDirectory $SessionDirectory}
 $StateRoot=$SessionRoot
 $statePath=Join-Path $StateRoot 'state.json'
 $ApiPort=8765;$BackendPort=8091
-$step='開始前';$ownedPids=@();$lock=$null;$stableInstalled=$false;$stableNoticeShown=$false;$pdd4Installed=$false;$pdd2Installed=$false
+$step='開始前';$ownedPids=@();$lock=$null;$stableInstalled=$false;$stableNoticeShown=$false;$pdd4Installed=$false;$pdd2Installed=$false;$srefInstalled=$false
 $FirefoxXpiSigned=$false;$FirefoxXpiPath='';$FirefoxXpiUrl='https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v1.2.33/IrodoriVoiceReader-Firefox-1.2.33-signed.xpi';$FirefoxReleaseUrl='https://github.com/rucks1989-blip/irodori-voice-reader/releases/latest'
 $gpu=[pscustomobject]@{name='未取得';arch='';driver=''}
 $destinationConfirmed=$false
@@ -103,13 +103,16 @@ function Set-Step([string]$Name){
     Save-Json $statePath @{version=$manifest.version;step=$Name;error='';completed=$false}
 }
 function Find-BackendAsset([string]$Kind,[string]$Arch){
-    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (-not $_.PSObject.Properties['role'] -or $_.role -notin @('stable','pdd','pdd-cpu')) -and $_.backend -eq $Kind -and ($Kind -eq 'cpu' -or $_.arch -eq '*' -or $_.arch -eq $Arch)}) | Select-Object -First 1
+    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (-not $_.PSObject.Properties['role'] -or $_.role -notin @('stable','pdd','pdd-cpu','sref')) -and $_.backend -eq $Kind -and ($Kind -eq 'cpu' -or $_.arch -eq '*' -or $_.arch -eq $Arch)}) | Select-Object -First 1
 }
 function Find-PddBackendAsset {
     return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (Get-DownloadProperty $_ 'role') -eq 'pdd'}) | Select-Object -First 1
 }
 function Find-PddCpuBackendAsset {
     return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (Get-DownloadProperty $_ 'role') -eq 'pdd-cpu'}) | Select-Object -First 1
+}
+function Find-SrefBackendAsset {
+    return @($manifest.assets | Where-Object {$_.kind -eq 'backend' -and (Get-DownloadProperty $_ 'role') -eq 'sref'}) | Select-Object -First 1
 }
 function Find-FreePortBlock([int]$Start,[int]$Count=4){
     for($candidate=$Start;$candidate -lt ($Start+500);$candidate++){
@@ -283,6 +286,83 @@ function Install-PddRuntime {
         $script:pdd2Installed=$true
     }else{$script:pdd2Installed=$existingPdd2}
 }
+function Write-SrefConfiguration([string]$ApiDir,[int]$SrefPort=18092,[bool]$SrefInstalled=$false){
+    $rtPath=Join-Path $ApiDir 'config\runtime.json'
+    $runtimeObj=if(Test-Path -LiteralPath $rtPath){Get-Content $rtPath -Raw -Encoding UTF8 | ConvertFrom-Json}else{[pscustomobject]@{}}
+    $sp=if($runtimeObj.PSObject.Properties['v5_sref_port'] -and $null -ne $runtimeObj.v5_sref_port){[int]$runtimeObj.v5_sref_port}else{$SrefPort}
+    Set-DefaultProperty $runtimeObj 'v5_sref_start_script' 'start_speech_v5_sref.ps1'
+    Set-DefaultProperty $runtimeObj 'v5_sref_stop_script' 'stop_speech_v5_sref.ps1'
+    Set-DefaultProperty $runtimeObj 'v5_sref_executable' 'speech-cpp\bin\speech.exe'
+    Set-DefaultProperty $runtimeObj 'v5_sref_model' 'models\gguf\Irodori-TTS-1.3B-sref-v5-Q8_0.gguf'
+    Set-DefaultProperty $runtimeObj 'v5_sref_host' '127.0.0.1'
+    Set-DefaultProperty $runtimeObj 'v5_sref_port' $sp
+    Set-DefaultProperty $runtimeObj 'v5_sref_device' 'auto'
+    Save-Json $rtPath $runtimeObj
+    $srefCfgPath=Join-Path $ApiDir 'config\config.v5_sref.json'
+    if(-not(Test-Path -LiteralPath $srefCfgPath)){
+        $srefExamplePath=Join-Path $ApiDir 'config\config.v5_sref.example.json'
+        $srefCfg=if(Test-Path -LiteralPath $srefExamplePath){Get-Content $srefExamplePath -Raw -Encoding UTF8 | ConvertFrom-Json}else{[pscustomobject]@{}}
+        $srefCfg | Add-Member -NotePropertyName 'irodori_v5_sref_api_url' -NotePropertyValue ("http://127.0.0.1:$sp/v1/audio/speech") -Force
+        Set-DefaultProperty $srefCfg 'irodori_v5_sref_model' 'Irodori-TTS-1.3B-sref-v5-Q8_0.gguf'
+        Set-DefaultProperty $srefCfg 'irodori_v5_sref_duration_scale' 1.05
+        Set-DefaultProperty $srefCfg 'irodori_v5_sref_num_steps' 40
+        Set-DefaultProperty $srefCfg 'chunk_profile_name' '標準250文字'
+        Save-Json $srefCfgPath $srefCfg
+    }
+    return @{srefPort=$sp;v5_sref=$SrefInstalled}
+}
+function Install-SrefRuntime {
+    $srefModelSpec=if($manifest.PSObject.Properties['srefModel']){$manifest.srefModel}else{$null}
+    $srefAsset=Find-SrefBackendAsset
+    if(-not $srefAsset -or -not $srefModelSpec){return}
+    $srefBinDir=Join-Path $api 'speech-cpp\bin'
+    $srefModelsDir=Join-Path $api 'models\gguf'
+    $srefFile=Join-Path $srefModelsDir $srefModelSpec.name
+    $existingExe=Test-Path -LiteralPath (Join-Path $srefBinDir 'speech.exe') -PathType Leaf
+    $existingModel=Test-Path -LiteralPath $srefFile -PathType Leaf
+    $existingSref=$existingExe -and $existingModel
+    if($resume -and $SrefMode -eq 'prompt' -and $existingSref){
+        $script:srefInstalled=$true
+        Write-Host '導入済みの v5-sref を保持・再利用します。再取得しません。'
+        return
+    }
+    $chosen=$SrefMode
+    if($chosen -eq 'prompt'){
+        if($Unattended){$chosen='skip'}
+        else{
+            $promptMsg="sref シード・ブレンド対応モデル（Irodori v5-sref）も追加導入しますか？`r`n`r`n・speech.cpp sref ブランチ（0.15.1系・無改変ビルド）: 約 20 MB 前後`r`n・モデル: 約 1.69 GB`r`n`r`n「いいえ」でも v3 / v5-pdd のみでそのまま利用できます。"
+            $chosen=if(Confirm-Install $promptMsg){'install'}else{'skip'}
+        }
+    }
+    if($chosen -eq 'skip'){
+        $script:srefInstalled=$existingSref
+        return
+    }
+    $needBytes=[long]$srefModelSpec.bytes + [long]400MB
+    if($existingModel){$needBytes=[long]200MB}
+    $freeBytes=Get-FreeSpace $InstallRoot
+    if($freeBytes -lt $needBytes){
+        if($Unattended){throw "v5-sref の導入に必要な空き容量（約$([Math]::Round($needBytes/1GB,2)) GB）が不足しています。"}
+        [void](Show-SetupDialog 'notice' ("v5-sref 用の空き容量が不足しているため、今回の v5-sref 導入はスキップします。`r`n現在の空き容量: $([Math]::Round($freeBytes/1GB,2)) GB"))
+        $script:srefInstalled=$existingSref
+        return
+    }
+    Set-Step '4.6/7 v5-sref（speech.cpp sref ブランチ 0.15.1系）を取得'
+    if(-not $existingExe){
+        $srefArchive=Get-Asset $srefAsset
+        New-Item -ItemType Directory -Force -Path $srefBinDir | Out-Null
+        Expand-Download $srefArchive $srefAsset $srefBinDir $venv
+    }else{Write-Host '導入済みの speech.cpp (v5-sref) を再利用します。'}
+    New-Item -ItemType Directory -Force -Path $srefModelsDir | Out-Null
+    $selSref=''
+    if($SrefModelPath){$selSref=[IO.Path]::GetFullPath($SrefModelPath)}
+    elseif(-not $existingModel -and -not $Unattended){
+        $selSref=Show-SetupDialog 'file' '既存の Irodori-TTS-1.3B-sref-v5-Q8_0.gguf を再利用できます。なければ「指定せず進む」で自動取得します。' 'Irodori sref model|Irodori-TTS-1.3B-sref-v5-Q8_0.gguf'
+        if($selSref -eq 'cancel'){$selSref=''}
+    }
+    [void](Get-RequiredDownload $srefModelSpec $srefFile -NonInteractive:$Unattended -Python $venv -Selected $selSref)
+    $script:srefInstalled=$true
+}
 function Get-Asset($Asset){
     $local=Join-Path $SourceRoot ('assets\'+$Asset.name)
     if(Test-Path $local){
@@ -303,10 +383,11 @@ function Write-Guide([bool]$VoiceReady,[switch]$Reused){
     $chrome=[Security.SecurityElement]::Escape((Join-Path $InstallRoot 'chrome-extension'))
     $hasPdd4=[bool](Get-Variable -Name pdd4Installed -ValueOnly -ErrorAction SilentlyContinue)
     $hasPdd2=[bool](Get-Variable -Name pdd2Installed -ValueOnly -ErrorAction SilentlyContinue)
-    $voice=if($VoiceReady){'音声生成テスト：導入済みモードのWAV生成成功'}else{'音声生成テスト：未実施。使う声の登録が必要です（Voice Captionなら参照WAV不要でも利用できます）。'}
+    $hasSref=[bool](Get-Variable -Name srefInstalled -ValueOnly -ErrorAction SilentlyContinue)
+    $voice=if($VoiceReady){'音声生成テスト：導入済みモードのWAV生成成功'}else{'音声生成テスト：未実施。使う声の登録が必要です（Voice Captionやsrefなら参照WAV不要でも利用できます）。'}
     if($Reused){$voice='音声生成テスト：前回の導入記録を使用しています。今回のブラウザー追加では再実行していません。API・Voiceの接続は下の手順で確認してください。'}
     $stableGuide=if($stableInstalled){'<p>声質安定版もインストールされています。</p>'}else{'<p><strong>声質安定版はインストールされていません。</strong>通常版のみ利用できます（任意で追加したい場合のみインストール先の「声質安定版追加する.bat」を使用してください）。既存のVoice設定は保持します。</p>'}
-    $engineSummary='<section><h2>導入済みエンジン</h2><ul><li><strong>Irodori v3（標準）</strong>：導入済み</li><li><strong>Irodori v5-pdd4（4ステップ高品質・Voice Caption対応）</strong>：'+$(if($hasPdd4){'導入済み'}else{'未導入（今回スキップ）'})+'</li><li><strong>Irodori v5-pdd2（2ステップ超高速・CPU実用・Voice Caption対応）</strong>：'+$(if($hasPdd2){'導入済み'}else{'未導入（今回スキップ）'})+'</li></ul></section>'
+    $engineSummary='<section><h2>導入済みエンジン</h2><ul><li><strong>Irodori v3（標準）</strong>：導入済み</li><li><strong>Irodori v5-sref（sref シード・ブレンド対応）</strong>：'+$(if($hasSref){'導入済み'}else{'未導入（今回スキップ）'})+'</li><li><strong>Irodori v5-pdd4（4ステップ高品質・Voice Caption対応）</strong>：'+$(if($hasPdd4){'導入済み'}else{'未導入（今回スキップ）'})+'</li><li><strong>Irodori v5-pdd2（2ステップ超高速・CPU実用・Voice Caption対応）</strong>：'+$(if($hasPdd2){'導入済み'}else{'未導入（今回スキップ）'})+'</li></ul></section>'
     $pddGuide=@'
 <section><h2>Irodori v5-pdd4 / v5-pdd2 の使い方</h2><ul>
 <li><strong>2段階エンジン選択</strong>：サイドバー／詳細設定で「Irodori v3 / v5-pdd4 / v5-pdd2」を選び、v5-pdd系では実行デバイス（GPU / CPU）を切り替えられます（VRAM節約のため他エンジンは自動終了します）。</li>
@@ -651,9 +732,12 @@ try{
         Save-Json $runtimePath $existingRuntime
     }
     Install-PddRuntime
-    $pddBasePort=Find-FreePortBlock ($BackendPort+2) 4
+    Install-SrefRuntime
+    $srefPort=Find-FreePortBlock ($BackendPort+1) 1
+    $pddBasePort=Find-FreePortBlock ([Math]::Max($BackendPort+2,$srefPort+1)) 4
+    [void](Write-SrefConfiguration $api $srefPort $srefInstalled)
     [void](Write-PddConfiguration $api $pddBasePort $pdd4Installed $pdd2Installed)
-    Save-Json (Join-Path $api 'config\capabilities.json') @{standard=$true;voice_stable=$stableInstalled;v5_pdd4=$pdd4Installed;v5_pdd2=$pdd2Installed}
+    Save-Json (Join-Path $api 'config\capabilities.json') @{standard=$true;voice_stable=$stableInstalled;v5_sref=$srefInstalled;v5_pdd4=$pdd4Installed;v5_pdd2=$pdd2Installed}
     $models=@($modelIds) | ForEach-Object { @{id=$_;family='irodori_tts';path=$model;task='tts';mode='offline';session_options=@{'irodori_tts.mem_saver'='true';'irodori_tts.reference_cache_slots'='1'}} }
     $sharedConfig=Join-Path $api 'config\audio_cpp_server.shared.json'
     if(-not(Test-Path $sharedConfig)){
@@ -730,7 +814,7 @@ try{
         $stableInstalled=$false
         $enabledModes=@('standard');$modelIds=@('irodori-500m-v3-q8')
         $backendDir=$standardRuntime
-        Save-Json (Join-Path $api 'config\capabilities.json') @{standard=$true;voice_stable=$false}
+        Save-Json (Join-Path $api 'config\capabilities.json') @{standard=$true;voice_stable=$false;v5_sref=$srefInstalled;v5_pdd4=$pdd4Installed;v5_pdd2=$pdd2Installed}
         $runtime=Get-Content (Join-Path $api 'config\runtime.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         $runtime.audio_cpp_shared_executable=Join-Path $backendDir 'audiocpp_server.exe'
         $runtime.audio_cpp_shared_cuda_bin=$backendDir
@@ -742,8 +826,15 @@ try{
     }
     }while($retryNormal)
     $voicesNow=Get-Content $voicesPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    if(($pdd4Installed -or $pdd2Installed) -and @($voicesNow.voices).Count -eq 0){
-        Save-Json $voicesPath @{version=1;voices=@(@{id='default-narrator';name='デフォルト（落ち着いた女性）';managed_by='irodori-voice-reader';voice_caption='落ち着いた女性ナレーター';enabled=$true});disabled_auto_voices=@()}
+    if(($pdd4Installed -or $pdd2Installed -or $srefInstalled) -and @($voicesNow.voices).Count -eq 0){
+        $seedVoices=@()
+        if($pdd4Installed -or $pdd2Installed){
+            $seedVoices+=@{id='default-narrator';name='デフォルト（落ち着いた女性）';managed_by='irodori-voice-reader';voice_caption='落ち着いた女性ナレーター';enabled=$true}
+        }
+        if($srefInstalled){
+            $seedVoices+=@{id='default-sref';name='デフォルト（v5-sref）';managed_by='irodori-voice-reader';sref='sref:9001';enabled=$true}
+        }
+        Save-Json $voicesPath @{version=1;voices=@($seedVoices);disabled_auto_voices=@()}
     }
     if(($pdd4Installed -or $pdd2Installed) -and -not $Unattended){
         $hasGpuForPdd=[bool]($gpu.arch -or ($gpu.PSObject.Properties['vulkan'] -and $gpu.vulkan))

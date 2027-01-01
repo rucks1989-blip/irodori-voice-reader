@@ -175,15 +175,16 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           $tag = $env:RELEASE_TAG
-          gh release view $tag *> $null
+          gh release view $tag --repo $env:GH_REPO *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $env:ARCHIVE_NAME $env:CATALOG_NAME SHA256SUMS.txt --clobber
+            gh release upload $tag $env:ARCHIVE_NAME $env:CATALOG_NAME SHA256SUMS.txt --repo $env:GH_REPO --clobber
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            gh release edit $tag --title "v5-sref runtime (speech.cpp 0.15.1-sref Windows x64 Vulkan)" --notes-file release-notes.md
+            gh release edit $tag --repo $env:GH_REPO --title "v5-sref runtime (speech.cpp 0.15.1-sref Windows x64 Vulkan)" --notes-file release-notes.md
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
-            gh release create $tag $env:ARCHIVE_NAME $env:CATALOG_NAME SHA256SUMS.txt --title "v5-sref runtime (speech.cpp 0.15.1-sref Windows x64 Vulkan)" --notes-file release-notes.md
+            gh release create $tag $env:ARCHIVE_NAME $env:CATALOG_NAME SHA256SUMS.txt --repo $env:GH_REPO --target main --title "v5-sref runtime (speech.cpp 0.15.1-sref Windows x64 Vulkan)" --notes-file release-notes.md
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

@@ -237,6 +237,23 @@
       "instructions": "配布ZIP内のassetsに同梱されています。GPU世代が一致する場合だけ自動選択します。他のGPU世代は既存セットアップの任意ビルドを選択してください。通常版GPU完成品で代用しません。",
       "bytes": 668197375,
       "sha256": "7eb088f2a72f56b2d95ec80da9b8013054ce48fb55e691f8f39e7f2f6f9bedf1"
+    },
+    {
+      "name": "speech-0.15.1-sref-windows-x64-vulkan.zip",
+      "title": "speech.cpp sref ブランチ（0.15.1系）Windows x64 Vulkan/CPU 無改変ビルド完成品",
+      "version": "0.15.1-sref (p1atdev/speech.cpp@f14fa6e7) / Windows x64 Vulkan+CPU",
+      "purpose": "Irodori v5-sref（sref シード・ブレンド・ガチャ対応）用の音声生成エンジン（Vulkan GPUおよびCPU対応）",
+      "artifactType": "完成済み実行ファイルZIP（speech.exe + speech.dll 一式）",
+      "kind": "backend",
+      "role": "sref",
+      "backend": "vulkan",
+      "arch": "*",
+      "url": "https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v5-sref-runtime-0.15.1/speech-0.15.1-sref-windows-x64-vulkan.zip",
+      "pageUrl": "https://github.com/rucks1989-blip/irodori-voice-reader/releases/tag/v5-sref-runtime-0.15.1",
+      "sha256": "fd6f8ba4ad09cdbe401f0d3bb739d252eba1a9cdd63e8ffd86cf62d49f19790d",
+      "bytes": 30112670,
+      "searchWords": "irodori-voice-reader v5-sref-runtime-0.15.1 speech-0.15.1-sref-windows-x64-vulkan.zip",
+      "instructions": "このリポジトリの Release v5-sref-runtime-0.15.1（p1atdev/speech.cpp sref ブランチ固定コミット f14fa6e7 の GitHub Actions 無改変ビルド）から speech-0.15.1-sref-windows-x64-vulkan.zip（約30MB）を取得し、展開せず参照から指定してください。"
     }
   ],
   "pddModels": {
@@ -271,5 +288,18 @@
   "firefoxExtensionVersion": "1.2.33",
   "status": "windows-setup-verified",
   "extensionBaseCommit": "3bde4586b1f0b72e4391babe30de724c3ad1e79d",
-  "firefoxIsolatedSigning": "signed-fixed-id-runtime-discovery"
+  "firefoxIsolatedSigning": "signed-fixed-id-runtime-discovery",
+  "srefModel": {
+    "name": "Irodori-TTS-1.3B-sref-v5-Q8_0.gguf",
+    "title": "Irodori-TTS 1.3B v5-sref Q8_0 モデル（sref シード・ブレンド対応）",
+    "version": "v5-Small-Sref Q8_0 / 2c3b8544eb95e54fb443d753035404f7a223cb6d",
+    "purpose": "Irodori v5-sref（通常 / 声質安定）用の音声生成モデル（sref シード・ブレンド対応）",
+    "artifactType": "GGUF単体ファイル（ZIPではありません）",
+    "url": "https://huggingface.co/p1atdev/Irodori-TTS-v5-Small-Sref-GGUF/resolve/2c3b8544eb95e54fb443d753035404f7a223cb6d/Irodori-TTS-1.3B-sref-v5-Q8_0.gguf",
+    "pageUrl": "https://huggingface.co/p1atdev/Irodori-TTS-v5-Small-Sref-GGUF/blob/2c3b8544eb95e54fb443d753035404f7a223cb6d/Irodori-TTS-1.3B-sref-v5-Q8_0.gguf",
+    "sha256": "312b548b014bf0074b520974a63b0e25bd788cee21bea560d6267437546f3511",
+    "bytes": 1685926976,
+    "searchWords": "p1atdev Irodori-TTS-v5-Small-Sref-GGUF Irodori-TTS-1.3B-sref-v5-Q8_0.gguf",
+    "instructions": "Hugging Faceの上記ページから Irodori-TTS-1.3B-sref-v5-Q8_0.gguf（約1.69GB）をダウンロードし、展開せず参照から指定してください。"
+  }
 }

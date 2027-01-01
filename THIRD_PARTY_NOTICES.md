@@ -22,6 +22,16 @@ External components are not relicensed by this repository:
   downloads the pinned `v0.1.0` release ZIP (`Irodori-CPU-Windows-x64.zip`) and
   verifies the complete SHA-256; binaries are not committed to this repository.
   Requires an x64 CPU with AVX2/FMA/F16C (falls back to `speech.cpp` CPU if unavailable).
+- p1atdev/speech.cpp (`sref` branch): https://github.com/p1atdev/speech.cpp/tree/sref — MIT.
+  Pinned upstream commit: `f14fa6e7f158ff09aaf6048ab2c73fe0c2221e82`. Because official
+  Windows binaries are not published for the `sref` branch, this repository builds the
+  unmodified upstream source on GitHub Actions (`windows-2025`, Vulkan GPU + CPU) and
+  publishes `speech-0.15.1-sref-windows-x64-vulkan.zip` in GitHub Releases with its
+  MIT `LICENSE` and SHA-256 checksums.
+- Irodori-TTS-v5-Small-Sref-GGUF: https://huggingface.co/p1atdev/Irodori-TTS-v5-Small-Sref-GGUF — MIT.
+  Pinned revision: `2c3b8544eb95e54fb443d753035404f7a223cb6d` (`Irodori-TTS-1.3B-sref-v5-Q8_0.gguf`).
+  Setup downloads directly from Hugging Face and verifies the complete SHA-256;
+  model weights are not committed or attached to this repository's releases.
 - GGUF conversion: https://huggingface.co/audio-cpp/audio.cpp-gguf . The setup
   downloads the pinned revision and verifies the complete SHA-256; model files
   are not committed or attached to this repository's releases.
