@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import requests
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -781,18 +782,31 @@ class Handler(BaseHTTPRequestHandler):
             elif path in {"/health", "/v1/health"}:
                 explicit_engine = bool((query.get("engine") or [""])[0].strip())
                 requested_engine = self._engine_name(query=query)
-                _, engine = STATE.engine(engine_name=requested_engine)
-                backend_ready = bool(engine.backend.health())
-                if not explicit_engine and not backend_ready:
-                    for candidate in ("v5_pdd4_gpu", "v5_pdd4_cpu", "v5_pdd2_gpu", "v5_pdd2_cpu", "v5_sref"):
+                if explicit_engine:
+                    _, engine = STATE.engine(engine_name=requested_engine)
+                    backend_ready = bool(engine.backend.health())
+                else:
+                    candidates = ("standard", "v5_pdd4_gpu", "v5_pdd4_cpu", "v5_pdd2_gpu", "v5_pdd2_cpu", "v5_sref")
+
+                    def _probe(name):
                         try:
-                            _, cand_engine = STATE.engine(engine_name=candidate)
-                            if cand_engine.backend.health():
-                                requested_engine = candidate
+                            _, cand_engine = STATE.engine(engine_name=name)
+                            return name, bool(cand_engine.backend.health())
+                        except Exception:
+                            return name, False
+
+                    backend_ready = False
+                    executor = ThreadPoolExecutor(max_workers=len(candidates))
+                    try:
+                        futures = [executor.submit(_probe, name) for name in candidates]
+                        for fut in as_completed(futures):
+                            cand_name, ok = fut.result()
+                            if ok:
+                                requested_engine = cand_name
                                 backend_ready = True
                                 break
-                        except Exception:
-                            continue
+                    finally:
+                        executor.shutdown(wait=False, cancel_futures=True)
                 self._send_json(200 if backend_ready else 503, {
                     "status": "ok" if backend_ready else "unavailable",
                     "backend": "speech.cpp" if requested_engine in V5_SPEECH_CPP_ENGINES else "audio.cpp",

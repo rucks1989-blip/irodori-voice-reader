@@ -446,7 +446,7 @@
     },
     {
       "path": "irodori-api/kurisu_voice_api.py",
-      "sha256": "2bf89b6e4b3defd3925002a6f9da7f7f7e8a02761d5088440cc2fb8e678635cd"
+      "sha256": "b6bc7f5429dd865a056c9e9c253ad4779663182190c2b64dbc9855c0bafb3f7a"
     },
     {
       "path": "irodori-api/kurisu_voice_stable_api.py",
