@@ -1,0 +1,189 @@
+name: Build v5-sref speech.cpp runtime (Windows x64 Vulkan)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: GitHub Release tag to publish the built ZIP into
+        required: false
+        default: v5-sref-runtime-0.15.1
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-vulkan:
+    runs-on: windows-2025
+    env:
+      UPSTREAM_REPO: https://github.com/p1atdev/speech.cpp.git
+      UPSTREAM_COMMIT: f14fa6e7f158ff09aaf6048ab2c73fe0c2221e82
+      VULKAN_VERSION: 1.4.357.0
+      ARCHIVE_NAME: speech-0.15.1-sref-windows-x64-vulkan.zip
+      CATALOG_NAME: speech-0.15.1-sref-catalog.json
+      RELEASE_TAG: ${{ inputs.release_tag || 'v5-sref-runtime-0.15.1' }}
+      CMAKE_OPTIONS: -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+      GGML_OPTIONS: -DGGML_VULKAN=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DBUILD_SHARED_LIBS=OFF -DGGML_BUILD_TESTS=OFF -DGGML_BUILD_EXAMPLES=OFF
+    steps:
+      - name: Clone unmodified p1atdev/speech.cpp at pinned sref commit
+        shell: pwsh
+        run: |
+          git init src
+          Set-Location src
+          git remote add origin $env:UPSTREAM_REPO
+          git fetch --depth 1 origin $env:UPSTREAM_COMMIT
+          git checkout --detach $env:UPSTREAM_COMMIT
+          $actual = (git rev-parse HEAD).Trim()
+          if ($actual -ne $env:UPSTREAM_COMMIT) {
+            throw "Unexpected commit SHA: $actual != $env:UPSTREAM_COMMIT"
+          }
+          Write-Output "Checked out unmodified commit: $actual"
+
+      - name: Cache ggml static build
+        id: ggml
+        shell: pwsh
+        run: |
+          Set-Location src
+          $commit = (git ls-tree HEAD ggml).Split()[2]
+          $bytes = [Text.Encoding]::UTF8.GetBytes("$env:CMAKE_OPTIONS $env:GGML_OPTIONS")
+          $options = (Get-FileHash -InputStream ([IO.MemoryStream]::new($bytes)) -Algorithm SHA256).Hash.Substring(0, 12)
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationVersion
+          Add-Content $env:GITHUB_OUTPUT "key=sref-ggml-$commit-vulkan-$env:VULKAN_VERSION-vs$vs-$options"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: src/ggml-install
+          key: ${{ steps.ggml.outputs.key }}
+
+      - name: Install LunarG Vulkan SDK
+        shell: pwsh
+        run: |
+          curl.exe -fL --retry 3 -o "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" "https://sdk.lunarg.com/sdk/download/$env:VULKAN_VERSION/windows/vulkansdk-windows-X64-$env:VULKAN_VERSION.exe"
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_VERSION"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\$env:VULKAN_VERSION\bin"
+
+      - name: Build ggml (static, Vulkan + CPU)
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          Set-Location src
+          git submodule update --init --depth 1 ggml
+          $options = "$env:CMAKE_OPTIONS $env:GGML_OPTIONS" -split ' '
+          cmake -S ggml -B ggml-build @options "-DCMAKE_INSTALL_PREFIX=$PWD/ggml-install"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build ggml-build --config Release -j 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install ggml-build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build speech.cpp (unmodified)
+        shell: pwsh
+        run: |
+          Set-Location src
+          $options = $env:CMAKE_OPTIONS -split ' '
+          cmake -B build @options -DSPEECH_INSTALLED_GGML=ON "-DCMAKE_PREFIX_PATH=$PWD/ggml-install"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build --config Release -j 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify DLL dependencies (Windows system + Vulkan loader only)
+        shell: pwsh
+        run: |
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $allowed = @('ADVAPI32.dll', 'KERNEL32.dll', 'SHELL32.dll', 'WS2_32.dll', 'vulkan-1.dll', 'speech.dll')
+          $status = 0
+          foreach ($file in 'speech.exe', 'speech.dll') {
+            $dlls = & $dumpbin /nologo /dependents "src/build/Release/$file" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\S+\.dll$' }
+            Write-Output "${file}: $($dlls -join ' ')"
+            foreach ($dll in $dlls) {
+              if ($allowed -notcontains $dll) {
+                Write-Output "::error::$file needs $dll, which Windows does not ship and this release does not carry."
+                $status = 1
+              }
+            }
+          }
+          exit $status
+
+      - name: Smoke test built executable
+        shell: pwsh
+        run: |
+          & src/build/Release/speech.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & src/build/Release/speech.exe tts --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Output "Smoke check passed."
+
+      - name: Package ZIP, SHA256SUMS.txt, and download catalog JSON
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item src/build/Release/speech.exe, src/build/Release/speech.dll, src/build/Release/speech.lib, src/include/speech.h, src/LICENSE package/
+          Compress-Archive -Path package/* -DestinationPath $env:ARCHIVE_NAME -Force
+
+          $zipBytes = (Get-Item -LiteralPath $env:ARCHIVE_NAME).Length
+          $zipHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $env:ARCHIVE_NAME).Hash.ToLowerInvariant()
+          "$zipHash  $env:ARCHIVE_NAME" | Set-Content -Path SHA256SUMS.txt -Encoding ASCII
+
+          $files = [ordered]@{}
+          Get-ChildItem -Path package -File | Sort-Object Name | ForEach-Object {
+            $files[$_.Name] = [ordered]@{
+              bytes = [long]$_.Length
+              sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            }
+          }
+          $catalog = [ordered]@{
+            archive = $env:ARCHIVE_NAME
+            bytes = [long]$zipBytes
+            sha256 = $zipHash
+            upstreamRepo = $env:UPSTREAM_REPO
+            upstreamCommit = $env:UPSTREAM_COMMIT
+            rootPrefix = ""
+            files = $files
+          }
+          $catalog | ConvertTo-Json -Depth 5 | Set-Content -Path $env:CATALOG_NAME -Encoding UTF8
+
+          $notes = @"
+          ## Irodori v5-sref 用 Windows x64（Vulkan＋CPU）ランタイム
+
+          公式の ``p1atdev/speech.cpp``（``sref`` ブランチ）には Windows 用完成品バイナリが未配布のため、``p1atdev/speech.cpp``（``sref`` ブランチの固定コミット、MIT License）のソースコードをこのリポジトリの GitHub Actions（``windows-2025``）上で**無改変ビルド**した Windows x64（Vulkan＋CPU）用バイナリを配布しています。
+
+          - **Upstream repository**: https://github.com/p1atdev/speech.cpp/tree/sref
+          - **Pinned commit**: ``$env:UPSTREAM_COMMIT``（無改変 / unmodified）
+          - **License**: MIT License（同梱の ``LICENSE`` を参照）
+          - **Archive**: ``$env:ARCHIVE_NAME``
+          - **Size**: ``$zipBytes`` bytes
+          - **SHA-256**: ``$zipHash``
+
+          ---
+
+          Because official Windows binaries are not published for the ``sref`` branch of ``p1atdev/speech.cpp``, this release provides an unmodified Windows x64 (Vulkan GPU + CPU) build produced directly on GitHub Actions (``windows-2025``) from pinned commit ``$env:UPSTREAM_COMMIT`` under the MIT License.
+          "@
+          $notes | Set-Content -Path release-notes.md -Encoding UTF8
+          Write-Output "Packaged $env:ARCHIVE_NAME ($zipBytes bytes, sha256=$zipHash)"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: speech-0.15.1-sref-windows-x64-vulkan
+          path: |
+            ${{ env.ARCHIVE_NAME }}
+            ${{ env.CATALOG_NAME }}
+            SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $env:ARCHIVE_NAME $env:CATALOG_NAME SHA256SUMS.txt --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --title "v5-sref runtime (speech.cpp 0.15.1-sref Windows x64 Vulkan)" --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create $tag $env:ARCHIVE_NAME $env:CATALOG_NAME SHA256SUMS.txt --title "v5-sref runtime (speech.cpp 0.15.1-sref Windows x64 Vulkan)" --notes-file release-notes.md
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

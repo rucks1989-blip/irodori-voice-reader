@@ -9,6 +9,10 @@
       "sha256": "dc755b0df72a729b7387a4ccc269e16b28c24f425e50bcde8861cf2d67516a3f"
     },
     {
+      "path": ".github/workflows/build-v5-sref-runtime.yml",
+      "sha256": "20da1b434c468e1a46e1e61285ed27f1fa3666ea71cc7f803ac5b39e21f2062d"
+    },
+    {
       "path": ".github/workflows/check.yml",
       "sha256": "dabf544eeb9e77acb7ab14dfb602b90c776cfa744807068560e6e97e11a5e5c2"
     },
