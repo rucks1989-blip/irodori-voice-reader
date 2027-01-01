@@ -474,11 +474,11 @@
     },
     {
       "path": "irodori-api/start_speech_v5_pdd.ps1",
-      "sha256": "ac5ffdf37eb36f96b90eeb9097ece83913ce1afa933cabdb4139173faa64660e"
+      "sha256": "18e7dbad11d17d010335d78d233a919fad04d3a531f692436ddf7d12d94a0cbd"
     },
     {
       "path": "irodori-api/start_speech_v5_sref.ps1",
-      "sha256": "3e2f9b051563f6a8a6e0120783343aae9c433d26bf32918a79a03497703804bd"
+      "sha256": "dad962a8238e8d603ffae95f861792c70f9bd4d0eafcead002badb6670577341"
     },
     {
       "path": "irodori-api/stop_audio_cpp_shared.ps1",
@@ -522,7 +522,7 @@
     },
     {
       "path": "irodori-api/tests/test_irodori_cpu_backend.py",
-      "sha256": "a63634a819bee070d0c21c038f01786ddcaf53abbb3bcf4419875dd5cec6dffb"
+      "sha256": "966030c673a76caf5cff37a142ac66ce28a4be53f2633869f181e037c9ecb32e"
     },
     {
       "path": "irodori-api/tests/test_planner_boundaries.py",
@@ -558,7 +558,7 @@
     },
     {
       "path": "native-host/irodori_native_host.py",
-      "sha256": "89752cc5b6e52359920547be7ec4a38d52b039619bbd2a1d1d01e8a322e6a84d"
+      "sha256": "629b53cb34ae7a1ac1c2c69ff50d0b1b580c05dd73c74357ed1fd6ec7c01019d"
     },
     {
       "path": "provenance.json",

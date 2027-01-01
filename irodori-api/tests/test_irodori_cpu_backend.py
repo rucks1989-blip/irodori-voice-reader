@@ -319,6 +319,7 @@ class HealthAndIntentRegressionTests(unittest.TestCase):
                 with patch.object(nh, "_native_log_dir", return_value=root / "logs"), \
                      patch.object(nh, "_http_health", return_value={"running": False, "health": None}), \
                      patch.object(nh, "_process_status", return_value=(False, None)), \
+                     patch.object(nh, "_check_engine_installed", return_value=(True, None)), \
                      patch.object(nh, "_launch_script_async", return_value={"state": "running", "pid": 9999}) as launch_mock:
                     # 1. Stale "ready" (no updated_epoch) must NOT block extension_initialize
                     nh._write_json_file(nh._engine_intent_path(), {
@@ -344,6 +345,162 @@ class HealthAndIntentRegressionTests(unittest.TestCase):
                     with self.assertRaises(RuntimeError) as ctx:
                         nh._start_unified_engine_async_unlocked(config, "standard", reason="extension_initialize")
                     self.assertIn("古いengine起動要求", str(ctx.exception))
+        finally:
+            if str(native_host_dir) in sys.path:
+                sys.path.remove(str(native_host_dir))
+
+    def test_uninstalled_engine_rejected_nondestructively_with_friendly_message(self):
+        from unittest.mock import patch
+
+        native_host_dir = API_ROOT.parent / "native-host"
+        sys.path.insert(0, str(native_host_dir))
+        try:
+            import irodori_native_host as nh
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "config").mkdir()
+                (root / "logs").mkdir()
+                cpu_exe = root / "irodori-cpu" / "irodori-cpu.exe"
+                cpu_exe.parent.mkdir(parents=True)
+                cpu_exe.write_bytes(b"stub")
+                pdd4_model = root / "models" / "gguf" / "Irodori-TTS-1.3B-PDD-4step-v5-Q8_0.gguf"
+                pdd4_model.parent.mkdir(parents=True)
+                pdd4_model.write_bytes(b"stub")
+                config = {
+                    "root": root,
+                    "chrome_extension_id": "a" * 32,
+                    "firefox_extension_id": "irodori-voice-reader@local",
+                    "health_url": "http://127.0.0.1:18765/health",
+                    "backend_health_url": "http://127.0.0.1:18091/health",
+                    "v5_sref_backend_health_url": "http://127.0.0.1:18092/health",
+                    "backend_health_urls": {
+                        "v3": "http://127.0.0.1:18091/health",
+                        "v5_sref": "http://127.0.0.1:18092/health",
+                        "v5_pdd4_gpu": "http://127.0.0.1:18093/health",
+                        "v5_pdd4_cpu": "http://127.0.0.1:18094/health",
+                        "v5_pdd2_gpu": "http://127.0.0.1:18095/health",
+                        "v5_pdd2_cpu": "http://127.0.0.1:18096/health",
+                    },
+                    "v5_sref_executable": str(root / "speech-cpp" / "bin" / "speech.exe"),
+                    "v5_sref_model": str(root / "models" / "gguf" / "Irodori-TTS-1.3B-sref-v5-Q8_0.gguf"),
+                    "v5_pdd_executable": str(root / "speech-cpp-v0.19.0" / "bin" / "speech.exe"),
+                    "v5_pdd_cpu_executable": str(cpu_exe),
+                    "v5_pdd4_model": str(pdd4_model),
+                    "v5_pdd2_model": str(root / "models" / "gguf" / "Irodori-TTS-1.3B-PDD-2step-v5-Q8_0.gguf"),
+                    "v5_pdd_host": "127.0.0.1",
+                    "v5_pdd4_gpu_port": 18093,
+                    "v5_pdd4_cpu_port": 18094,
+                    "v5_pdd2_gpu_port": 18095,
+                    "v5_pdd2_cpu_port": 18096,
+                    "startup_timeout_seconds": 10.0,
+                    "startup_poll_interval_seconds": 0.25,
+                }
+                with patch.object(nh, "_native_log_dir", return_value=root / "logs"), \
+                     patch.object(nh, "_http_health", return_value={"running": False, "health": None}), \
+                     patch.object(nh, "_stop_backend_group_unlocked") as stop_mock, \
+                     patch.object(nh, "_launch_script_async") as launch_mock:
+                    sel_before = {"layout": "unified", "engine": "v5_pdd4_cpu", "request_token": "keep"}
+                    intent_before = {"layout": "unified", "state": "ready", "engine": "v5_pdd4_cpu", "request_token": "keep"}
+                    nh._write_json_file(nh._selected_engine_path(), sel_before)
+                    nh._write_json_file(nh._engine_intent_path(), intent_before)
+
+                    with self.assertRaises(ValueError) as ctx:
+                        nh.handle({"command": "switch_engine_async", "engine": "v5_sref"}, config)
+                    msg = str(ctx.exception)
+                    self.assertIn("未ダウンロード（未導入）", msg)
+                    self.assertNotIn("speech.exe", msg)
+                    self.assertNotIn("\\", msg)
+                    stop_mock.assert_not_called()
+                    launch_mock.assert_not_called()
+                    self.assertEqual(nh._read_json_file(nh._selected_engine_path()), sel_before)
+                    self.assertEqual(nh._read_json_file(nh._engine_intent_path()), intent_before)
+
+                    sref_health = nh.engine_health(config, "v5_sref")
+                    self.assertFalse(sref_health["installed"])
+                    self.assertIsNone(sref_health["error"])
+                    self.assertIn("未ダウンロード（未導入）", sref_health["installError"])
+
+                    cpu_health = nh.engine_health(config, "v5_pdd4_cpu")
+                    self.assertTrue(cpu_health["installed"])
+                    self.assertIsNone(cpu_health["error"])
+                    self.assertIsNone(cpu_health["installError"])
+        finally:
+            if str(native_host_dir) in sys.path:
+                sys.path.remove(str(native_host_dir))
+
+    def test_startup_clears_stale_failed_state_and_normalizes_launch_complete(self):
+        import time
+        from unittest.mock import patch
+
+        native_host_dir = API_ROOT.parent / "native-host"
+        sys.path.insert(0, str(native_host_dir))
+        try:
+            import irodori_native_host as nh
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "config").mkdir()
+                (root / "logs").mkdir()
+                config = {
+                    "root": root,
+                    "chrome_extension_id": "a" * 32,
+                    "firefox_extension_id": "irodori-voice-reader@local",
+                    "health_url": "http://127.0.0.1:18765/health",
+                    "backend_health_url": "http://127.0.0.1:18091/health",
+                    "v5_sref_backend_health_url": "http://127.0.0.1:18092/health",
+                    "backend_health_urls": {
+                        "v3": "http://127.0.0.1:18091/health",
+                        "v5_sref": "http://127.0.0.1:18092/health",
+                        "v5_pdd4_gpu": "http://127.0.0.1:18093/health",
+                        "v5_pdd4_cpu": "http://127.0.0.1:18094/health",
+                        "v5_pdd2_gpu": "http://127.0.0.1:18095/health",
+                        "v5_pdd2_cpu": "http://127.0.0.1:18096/health",
+                    },
+                    "v5_pdd_host": "127.0.0.1",
+                    "v5_pdd4_gpu_port": 18093,
+                    "v5_pdd4_cpu_port": 18094,
+                    "v5_pdd2_gpu_port": 18095,
+                    "v5_pdd2_cpu_port": 18096,
+                    "startup_timeout_seconds": 10.0,
+                    "startup_poll_interval_seconds": 0.25,
+                }
+                observed = {}
+
+                def fake_stop(cfg, grp):
+                    observed["intent"] = nh._read_json_file(nh._engine_intent_path())
+                    observed["async"] = nh._read_json_file(nh._async_state_path("standard"))
+
+                def fake_health(url):
+                    return {"running": "18093" in url, "health": {"status": "ok"} if "18093" in url else None}
+
+                with patch.object(nh, "_native_log_dir", return_value=root / "logs"), \
+                     patch.object(nh, "_check_engine_installed", return_value=(True, None)), \
+                     patch.object(nh, "_http_health", side_effect=fake_health), \
+                     patch.object(nh, "_stop_backend_group_unlocked", side_effect=fake_stop), \
+                     patch.object(nh, "_launch_script_async", return_value={"state": "launch_complete", "pid": 5555}):
+                    nh._write_json_file(nh._async_state_path("standard"), {
+                        "state": "failed", "engine": "standard", "error": "old fail"
+                    })
+                    res = nh._start_unified_engine_async_unlocked(config, "v5_pdd4_cpu", request_token="tok-cpu", reason="engine_switch")
+                    self.assertTrue(res["ok"])
+                    self.assertEqual(observed["intent"]["state"], "starting")
+                    self.assertEqual(observed["intent"]["engine"], "v5_pdd4_cpu")
+                    self.assertIsNone(observed["async"])
+
+                with patch.object(nh, "_native_log_dir", return_value=root / "logs"), \
+                     patch.object(nh, "_check_engine_installed", return_value=(True, None)), \
+                     patch.object(nh, "_http_health", return_value={"running": False, "health": None}):
+                    nh._write_json_file(nh._selected_engine_path(), {"layout": "unified", "engine": "v5_pdd4_cpu"})
+                    nh._write_json_file(nh._engine_intent_path(), {
+                        "layout": "unified", "state": "starting", "engine": "v5_pdd4_cpu",
+                        "request_token": "tok-cpu", "updated_epoch": time.time(),
+                    })
+                    nh._write_json_file(nh._async_state_path("standard"), {
+                        "state": "launch_complete", "engine": "standard", "pid": 5555
+                    })
+                    st = nh.handle({"command": "status", "engine": "v5_pdd4_cpu"}, config)
+                    self.assertTrue(st["engineTransition"])
+                    self.assertEqual(st["startupState"], "running")
+                    self.assertIsNone(st["startupError"])
         finally:
             if str(native_host_dir) in sys.path:
                 sys.path.remove(str(native_host_dir))

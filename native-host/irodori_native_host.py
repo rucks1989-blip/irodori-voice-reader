@@ -993,6 +993,48 @@ def _engine_name(value: object) -> str:
     return engine
 
 
+def _check_engine_installed(config: dict, engine: str) -> tuple[bool, str | None]:
+    engine = _engine_name(engine)
+    definition = ENGINE_DEFINITIONS[engine]
+    label = definition["label"]
+    root = Path(config["root"])
+    friendly = f"{label}は未ダウンロード（未導入）です。セットアップから追加導入してください。"
+    if engine == "voice_stable":
+        capability_path = root / "config" / "capabilities.json"
+        if capability_path.is_file():
+            try:
+                if not json.loads(capability_path.read_text(encoding="utf8")).get("voice_stable", False):
+                    return False, friendly
+            except (OSError, ValueError):
+                return False, friendly
+        if not _configured_backend_executable(config, "standard").is_file():
+            return False, friendly
+        return True, None
+    if engine == "standard":
+        if not _configured_backend_executable(config, "standard").is_file():
+            return False, friendly
+        return True, None
+    if definition["backend_group"] == "v5_sref":
+        exe_path = _resolve_v5_path(root, config.get("v5_sref_executable"), "speech-cpp/bin/speech.exe")
+        model_path = _resolve_v5_path(root, config.get("v5_sref_model"), "models/gguf/Irodori-TTS-1.3B-sref-v5-Q8_0.gguf")
+        if not exe_path.is_file() or not model_path.is_file():
+            return False, friendly
+        return True, None
+    if definition["backend_group"] in PDD_BACKEND_GROUPS:
+        model_path = _resolve_v5_path(root, config.get(definition["model_key"]), definition["default_model"])
+        if not model_path.is_file():
+            return False, friendly
+        speech_exe = _resolve_v5_path(root, config.get("v5_pdd_executable"), "speech-cpp-v0.19.0/bin/speech.exe")
+        if engine in {"v5_pdd4_cpu", "v5_pdd2_cpu"}:
+            cpu_exe = _resolve_v5_path(root, config.get("v5_pdd_cpu_executable"), "irodori-cpu/irodori-cpu.exe")
+            if not cpu_exe.is_file() and not speech_exe.is_file():
+                return False, friendly
+        elif not speech_exe.is_file():
+            return False, friendly
+        return True, None
+    return True, None
+
+
 def engine_health(config: dict, engine: str, api: dict | None = None, backend: dict | None = None) -> dict:
     engine = _engine_name(engine)
     definition = ENGINE_DEFINITIONS[engine]
@@ -1002,34 +1044,11 @@ def engine_health(config: dict, engine: str, api: dict | None = None, backend: d
     backend_url = _backend_health_url_for_group(config, definition["backend_group"])
     backend = backend if backend is not None else _http_health(backend_url)
     selected = _read_selected_engine()
-    capability_path = Path(config["root"]) / "config" / "capabilities.json"
-    installed = True
-    install_error = None
-    if engine == "voice_stable" and capability_path.is_file():
-        if not json.loads(capability_path.read_text(encoding="utf8")).get("voice_stable", False):
-            installed = False
-            install_error = "声質安定版はインストールされていないため、現在使用できません。"
-    elif definition["backend_group"] == "v5_sref":
-        exe_path = _resolve_v5_path(Path(config["root"]), config.get("v5_sref_executable"), "speech-cpp/bin/speech.exe")
-        model_path = _resolve_v5_path(Path(config["root"]), config.get("v5_sref_model"), "models/gguf/Irodori-TTS-1.3B-sref-v5-Q8_0.gguf")
-        if not exe_path.is_file():
-            installed = False
-            install_error = f"v5-sref 実行ファイルが見つかりません: {exe_path}"
-        elif not model_path.is_file():
-            installed = False
-            install_error = f"v5-sref モデルが見つかりません: {model_path}"
-    elif definition["backend_group"] in PDD_BACKEND_GROUPS:
-        exe_path = _resolve_v5_path(Path(config["root"]), config.get("v5_pdd_executable"), "speech-cpp-v0.19.0/bin/speech.exe")
-        model_path = _resolve_v5_path(Path(config["root"]), config.get(definition["model_key"]), definition["default_model"])
-        if not exe_path.is_file():
-            installed = False
-            install_error = f"v5-pdd 実行ファイルが見つかりません: {exe_path}"
-        elif not model_path.is_file():
-            installed = False
-            install_error = f"v5-pdd モデルが見つかりません: {model_path}"
+    installed, install_error = _check_engine_installed(config, engine)
     return {
         "installed": installed,
-        "error": install_error,
+        "error": None,
+        "installError": install_error,
         "engine": engine,
         "backendGroup": definition["backend_group"],
         "label": definition["label"],
@@ -1507,6 +1526,9 @@ def _is_recent_or_active_intent(config: dict, intent: dict) -> bool:
 def _start_unified_engine_async_unlocked(config: dict, requested: str, *, request_token: str = "", reason: str = "") -> dict:
     """Start the one API entrance without stopping/restarting for a mode switch."""
     requested = _engine_name(requested)
+    installed, install_error = _check_engine_installed(config, requested)
+    if not installed:
+        raise ValueError(install_error or f"{ENGINE_DEFINITIONS[requested]['label']}は未ダウンロード（未導入）です。セットアップから追加導入してください。")
     caller_token = str(request_token or "")
     request_token = caller_token or f"native-{os.getpid()}-{time.time_ns()}"
     intent = _read_json_file(_engine_intent_path()) or {}
@@ -1539,6 +1561,21 @@ def _start_unified_engine_async_unlocked(config: dict, requested: str, *, reques
         return {"ok": True, **selected, "engine": requested, "currentEngine": requested,
                 "running": True, "starting": False, "restarted": False,
                 "requestToken": request_token, "message": f"{definition['label']}は既に稼働中です。"}
+
+    async_path = _async_state_path("standard")
+    stale_async = _read_json_file(async_path)
+    if stale_async and stale_async.get("state") == "failed":
+        try:
+            async_path.unlink()
+        except OSError:
+            pass
+    _write_json_file(_engine_intent_path(), {
+        "layout": "unified", "state": "starting", "engine": requested,
+        "request_token": request_token,
+        "started_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "startup_state": "launching",
+        "updated_epoch": time.time(),
+    })
 
     if running_other_groups:
         _cancel_async_startup(config, "standard", "backend_group_switch")
@@ -1743,6 +1780,9 @@ def _run_engine_transition_worker(config: dict) -> int:
 def switch_engine_async(config: dict, requested: str, request_token: str = "") -> dict:
     """Switch engines: zero-restart inside same backend group; exclusive stop+start across backend groups."""
     requested = _engine_name(requested)
+    installed, install_error = _check_engine_installed(config, requested)
+    if not installed:
+        raise ValueError(install_error or f"{ENGINE_DEFINITIONS[requested]['label']}は未ダウンロード（未導入）です。セットアップから追加導入してください。")
     request_token = str(request_token or f"native-{os.getpid()}-{time.time_ns()}")
     with _engine_operation_lock():
         _write_selected_engine(requested, request_token)
@@ -2463,10 +2503,10 @@ def handle(message: dict, config: dict) -> dict:
             raise ValueError("Native Hostの接続先はローカルHTTP APIに限ります。")
         return {"ok": True, "apiBase": f"http://{endpoint.netloc}"}
     if command in {"start", "start_engine", "start_engine_async", "start_stable", "switch_engine", "switch_engine_async"}:
-        capability_path = Path(config["root"]) / "config" / "capabilities.json"
         requested_mode = "voice_stable" if command == "start_stable" else _engine_name(message.get("engine"))
-        if requested_mode == "voice_stable" and capability_path.is_file() and not json.loads(capability_path.read_text(encoding="utf8")).get("voice_stable", False):
-            raise ValueError("声質安定版はインストールされていないため、現在使用できません。")
+        installed, install_error = _check_engine_installed(config, requested_mode)
+        if not installed:
+            raise ValueError(install_error or f"{ENGINE_DEFINITIONS[requested_mode]['label']}は未ダウンロード（未導入）です。セットアップから追加導入してください。")
     if command == "status":
         selected = _read_selected_engine()
         requested = _engine_name(message.get("engine") or selected)
@@ -2534,6 +2574,15 @@ def handle(message: dict, config: dict) -> dict:
         intent_error = None
         if unified_intent.get("engine") == requested and unified_intent.get("state") == "failed":
             intent_error = unified_intent.get("error") or "Irodori APIの起動に失敗しました。"
+        reported_startup_state = startup.get("state")
+        if transition_active and reported_startup_state in {None, "launch_complete"}:
+            reported_startup_state = "running"
+        reported_startup_error = None
+        if unified_intent.get("engine") == requested:
+            if transition_active and startup.get("state") == "failed":
+                reported_startup_error = startup.get("error")
+            elif not transition_active:
+                reported_startup_error = intent_error
         if engines[selected]["running"]:
             current = selected
         else:
@@ -2544,8 +2593,8 @@ def handle(message: dict, config: dict) -> dict:
         return {"ok": True, "helperVersion": HOST_VERSION, "running": shared_running,
                 "backendRunning": active_backend_running, "currentEngine": current,
                 "startupLog": str(Path(__file__).with_name("native_host.log")),
-                "startupState": startup.get("state"), "startupPid": startup.get("pid"),
-                "startupError": startup.get("error") if transition_active else intent_error,
+                "startupState": reported_startup_state, "startupPid": startup.get("pid"),
+                "startupError": reported_startup_error,
                 "startupExitCode": startup.get("exitCode"),
                 "startupOutput": {"stdout": startup.get("stdout"), "stderr": startup.get("stderr"),
                                   "launcherStdout": startup.get("launcherStdout"), "launcherStderr": startup.get("launcherStderr")},

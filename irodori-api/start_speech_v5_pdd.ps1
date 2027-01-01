@@ -107,6 +107,10 @@ $runtimeDir = Join-Path $root ("logs\speech_v5_pdd\" + $selectedMode)
 $pidPath = Join-Path $runtimeDir "server.pid"
 New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
 
+if (-not (Test-Path -LiteralPath $model -PathType Leaf) -or (-not $useIrodoriCpu -and -not (Test-Path -LiteralPath $exe -PathType Leaf))) {
+    throw "$selectedMode は未ダウンロード（未導入）です。セットアップから追加導入してください。"
+}
+
 # Exclusive 3-binary guard: stop v3 audio.cpp, v5-sref speech.exe (0.15.1), and other PDD ports
 $v3StopScript = Resolve-Configured $runtimeConfig.backend_stop_script "stop_audio_cpp_shared.ps1"
 $v3Port = if ($null -ne $runtimeConfig.audio_cpp_shared_port) { [int]$runtimeConfig.audio_cpp_shared_port } else { 18091 }
@@ -203,7 +207,7 @@ if (Test-SpeechServer) {
 
 if ($useIrodoriCpu) {
     if (-not (Test-Path -LiteralPath $model -PathType Leaf)) {
-        throw "v5-pdd GGUF モデルが見つかりません: $model"
+        throw "$selectedMode は未ダウンロード（未導入）です。セットアップから追加導入してください。"
     }
     $cpuCacheDir = Join-Path $root "cache\irodori_cpu_voices"
     New-Item -ItemType Directory -Force -Path $cpuCacheDir | Out-Null
@@ -220,11 +224,8 @@ if ($useIrodoriCpu) {
     $launchWorkDir = $root
     $engineTag = "irodori-cpu"
 } else {
-    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-        throw "v5-pdd 実行ファイルが見つかりません: $exe"
-    }
-    if (-not (Test-Path -LiteralPath $model -PathType Leaf)) {
-        throw "v5-pdd GGUF モデルが見つかりません: $model"
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not (Test-Path -LiteralPath $model -PathType Leaf)) {
+        throw "$selectedMode は未ダウンロード（未導入）です。セットアップから追加導入してください。"
     }
     $argList = @(
         "serve",

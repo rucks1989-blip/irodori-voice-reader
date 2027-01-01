@@ -29,6 +29,10 @@ $runtimeDir = Join-Path $root "logs\speech_v5_sref"
 $pidPath = Join-Path $runtimeDir "server.pid"
 New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
 
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not (Test-Path -LiteralPath $model -PathType Leaf)) {
+    throw "v5-sref は未ダウンロード（未導入）です。セットアップから追加導入してください。"
+}
+
 # Exclusive 3-binary VRAM guard: stop v3 audio.cpp and v5-pdd speech.exe before starting v5-sref
 $v3StopScript = Resolve-Configured $runtimeConfig.backend_stop_script "stop_audio_cpp_shared.ps1"
 $v3Port = if ($null -ne $runtimeConfig.audio_cpp_shared_port) { [int]$runtimeConfig.audio_cpp_shared_port } else { 18091 }
@@ -112,11 +116,8 @@ if (Test-SpeechServer) {
     return
 }
 
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-    throw "v5-sref 実行ファイルが見つかりません: $exe"
-}
-if (-not (Test-Path -LiteralPath $model -PathType Leaf)) {
-    throw "v5-sref GGUF モデルが見つかりません: $model"
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not (Test-Path -LiteralPath $model -PathType Leaf)) {
+    throw "v5-sref は未ダウンロード（未導入）です。セットアップから追加導入してください。"
 }
 
 $argList = @(
