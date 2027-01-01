@@ -1070,7 +1070,7 @@ def backend_health(config: dict) -> dict:
 
 
 def _script_environment(config: dict, engine: str = "standard") -> dict:
-    env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+    env = {key: value for key, value in os.environ.items() if key.upper() not in {"PSMODULEPATH", "SHIM_MCCOMPAT"}}
     definition = ENGINE_DEFINITIONS.get(engine)
     backend = definition["backend_group"] if definition else ("v5_sref" if engine in {"v5_sref", "v5_sref_stable"} else "v3")
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "IRODORI_BACKEND": backend})

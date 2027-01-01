@@ -247,6 +247,23 @@ class State:
         except Exception:
             return "GPU名を確認できません"
 
+    def device_for_engine(self, engine_name):
+        engine_name = normalize_engine(engine_name)
+        if engine_name in V5_PDD_CPU_ENGINES:
+            return "CPU"
+        if engine_name in V5_SPEECH_CPP_ENGINES:
+            if engine_name in V5_SREF_ENGINES:
+                owner_path = ROOT / "logs" / "speech_v5_sref" / "server.owner.json"
+            else:
+                owner_path = ROOT / "logs" / "speech_v5_pdd" / engine_name / "server.owner.json"
+            owner = _read_json(owner_path)
+            device_name = str(owner.get("deviceName") or "").strip()
+            if device_name:
+                return device_name
+            if str(owner.get("deviceKind") or "").strip().lower() == "cpu" or str(owner.get("device") or "").strip().lower() == "cpu":
+                return "CPU"
+        return self.device
+
     def profile(self, name=None, engine_name="standard"):
         engine_name = normalize_engine(engine_name)
         config = self.engine_configs[engine_name]
@@ -810,7 +827,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json(200 if backend_ready else 503, {
                     "status": "ok" if backend_ready else "unavailable",
                     "backend": "speech.cpp" if requested_engine in V5_SPEECH_CPP_ENGINES else "audio.cpp",
-                    "device": "CPU" if requested_engine in V5_PDD_CPU_ENGINES else STATE.device,
+                    "device": STATE.device_for_engine(requested_engine),
                     "host": "127.0.0.1",
                     "port": STATE.api["port"],
                     "engine": requested_engine,

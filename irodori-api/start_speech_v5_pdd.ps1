@@ -6,6 +6,10 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 $root = $PSScriptRoot
+$gpuHelper = Join-Path $root "resolve_speech_gpu.ps1"
+if (Test-Path -LiteralPath $gpuHelper -PathType Leaf) {
+    . $gpuHelper
+}
 $bundleTemp = Join-Path $root "cache\temp"
 New-Item -ItemType Directory -Force -Path $bundleTemp | Out-Null
 $env:TEMP = $bundleTemp
@@ -205,6 +209,11 @@ if (Test-SpeechServer) {
     return
 }
 
+$resolvedDevice = $device
+$resolvedDeviceKind = if ($device -eq "cpu") { "cpu" } else { "gpu" }
+$resolvedDeviceName = if ($device -eq "cpu") { "CPU" } else { "" }
+
+$process = $null
 if ($useIrodoriCpu) {
     if (-not (Test-Path -LiteralPath $model -PathType Leaf)) {
         throw "$selectedMode は未ダウンロード（未導入）です。セットアップから追加導入してください。"
@@ -223,34 +232,67 @@ if ($useIrodoriCpu) {
     $launchExe = $venvPython
     $launchWorkDir = $root
     $engineTag = "irodori-cpu"
+    $process = Start-Process `
+        -FilePath $launchExe `
+        -ArgumentList $argList `
+        -WorkingDirectory $launchWorkDir `
+        -RedirectStandardOutput (Join-Path $runtimeDir "stdout.log") `
+        -RedirectStandardError (Join-Path $runtimeDir "stderr.log") `
+        -WindowStyle Hidden `
+        -PassThru
 } else {
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or -not (Test-Path -LiteralPath $model -PathType Leaf)) {
         throw "$selectedMode は未ダウンロード（未導入）です。セットアップから追加導入してください。"
     }
-    $argList = @(
-        "serve",
-        ('"' + $model + '"'),
-        "--host", $bindHost,
-        "--port", [string]$port,
-        "--device", $device
-    )
-    if ($noWarmup) {
-        $argList += "--no-warmup"
-    }
-    $argList += @("--codec-decoder", $codecDecoder)
     $launchExe = $exe
     $launchWorkDir = Split-Path $exe
     $engineTag = "speech.cpp"
+    $hadShim = Test-Path Env:SHIM_MCCOMPAT
+    $prevShim = if ($hadShim) { $env:SHIM_MCCOMPAT } else { $null }
+    try {
+        if ($device -eq "gpu") {
+            $configuredGpuDevice = if ($runtimeConfig.PSObject.Properties['v5_pdd_gpu_device'] -and -not [string]::IsNullOrWhiteSpace([string]$runtimeConfig.v5_pdd_gpu_device)) {
+                ([string]$runtimeConfig.v5_pdd_gpu_device).Trim()
+            } else {
+                "auto"
+            }
+            if (Get-Command Resolve-SpeechGpuDevice -ErrorAction SilentlyContinue) {
+                if ((Test-ShouldUseHighPerfGpuShim $configuredGpuDevice) -and (-not $hadShim -or $prevShim -ieq '0x800000000')) {
+                    $env:SHIM_MCCOMPAT = "0x800000001"
+                }
+                $gpuSel = Resolve-SpeechGpuDevice -SpeechExe $exe -ConfiguredDevice $configuredGpuDevice -FallbackDevice "gpu"
+                $resolvedDevice = $gpuSel.Device
+                $resolvedDeviceKind = $gpuSel.Kind
+                $resolvedDeviceName = $gpuSel.AdapterName
+            }
+        }
+        $argList = @(
+            "serve",
+            ('"' + $model + '"'),
+            "--host", $bindHost,
+            "--port", [string]$port,
+            "--device", $resolvedDevice
+        )
+        if ($noWarmup) {
+            $argList += "--no-warmup"
+        }
+        $argList += @("--codec-decoder", $codecDecoder)
+        $process = Start-Process `
+            -FilePath $launchExe `
+            -ArgumentList $argList `
+            -WorkingDirectory $launchWorkDir `
+            -RedirectStandardOutput (Join-Path $runtimeDir "stdout.log") `
+            -RedirectStandardError (Join-Path $runtimeDir "stderr.log") `
+            -WindowStyle Hidden `
+            -PassThru
+    } finally {
+        if ($hadShim) {
+            $env:SHIM_MCCOMPAT = $prevShim
+        } else {
+            Remove-Item Env:SHIM_MCCOMPAT -ErrorAction SilentlyContinue
+        }
+    }
 }
-
-$process = Start-Process `
-    -FilePath $launchExe `
-    -ArgumentList $argList `
-    -WorkingDirectory $launchWorkDir `
-    -RedirectStandardOutput (Join-Path $runtimeDir "stdout.log") `
-    -RedirectStandardError (Join-Path $runtimeDir "stderr.log") `
-    -WindowStyle Hidden `
-    -PassThru
 [void]$process.Handle
 Set-Content -LiteralPath $pidPath -Value $process.Id -Encoding ASCII
 try {
@@ -263,16 +305,19 @@ try {
         model = $model
         port = $port
         mode = $selectedMode
-        device = $device
+        device = $resolvedDevice
+        deviceKind = $resolvedDeviceKind
+        deviceName = $resolvedDeviceName
         codecDecoder = $codecDecoder
     }
     [IO.File]::WriteAllText((Join-Path $runtimeDir "server.owner.json"), ($record | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
 } catch {}
 
+$deviceLabel = if ([string]::IsNullOrWhiteSpace($resolvedDeviceName)) { $resolvedDevice } else { "$resolvedDevice [$resolvedDeviceName]" }
 $deadline = [DateTime]::UtcNow.AddSeconds(120)
 while ([DateTime]::UtcNow -lt $deadline) {
     if (Test-SpeechServer) {
-        Write-Host "[$engineTag] $selectedMode server is ready (port=$port, device=$device, decoder=$codecDecoder, model=$(Split-Path $model -Leaf), pid=$($process.Id))."
+        Write-Host "[$engineTag] $selectedMode server is ready (port=$port, device=$deviceLabel, decoder=$codecDecoder, model=$(Split-Path $model -Leaf), pid=$($process.Id))."
         return
     }
     if ($process.HasExited) {

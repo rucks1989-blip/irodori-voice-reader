@@ -446,7 +446,7 @@
     },
     {
       "path": "irodori-api/kurisu_voice_api.py",
-      "sha256": "b6bc7f5429dd865a056c9e9c253ad4779663182190c2b64dbc9855c0bafb3f7a"
+      "sha256": "2d28f36cb3e3b4eb2d42c2d710a280489bd2fdad00d03b66687460120fdfc2be"
     },
     {
       "path": "irodori-api/kurisu_voice_stable_api.py",
@@ -457,8 +457,12 @@
       "sha256": "5298b17e93989ffe34f64941b18900d376ffa7e248b821f513f438ce8f758d3b"
     },
     {
+      "path": "irodori-api/resolve_speech_gpu.ps1",
+      "sha256": "51b12a6bf091955f9417f1106b3d7fa109395482749d102d5c0cb83ed130c722"
+    },
+    {
       "path": "irodori-api/start_audio_cpp_shared.ps1",
-      "sha256": "b28ab1cee44cba6b981e37b38a20adfde58e9bdf67287fea0e471944ddceb8a5"
+      "sha256": "8d659e6b3b2ebd014e942eddcb30a674da83786cf6228a07dbf7c6b904c03db9"
     },
     {
       "path": "irodori-api/start_audiocpp_irodori.ps1",
@@ -478,11 +482,11 @@
     },
     {
       "path": "irodori-api/start_speech_v5_pdd.ps1",
-      "sha256": "18e7dbad11d17d010335d78d233a919fad04d3a531f692436ddf7d12d94a0cbd"
+      "sha256": "7701454325f7c1477654594ebce1b94ffaed7498ff0805780f7aa7ffcd26a8b8"
     },
     {
       "path": "irodori-api/start_speech_v5_sref.ps1",
-      "sha256": "dad962a8238e8d603ffae95f861792c70f9bd4d0eafcead002badb6670577341"
+      "sha256": "d86ede3b6b91398d0da3090a2469949081e18d690f896bad689c3d0180a83af1"
     },
     {
       "path": "irodori-api/stop_audio_cpp_shared.ps1",
@@ -522,7 +526,7 @@
     },
     {
       "path": "irodori-api/tests/test_execution_device.py",
-      "sha256": "d32c0b52309080f0d47933835c2a18479abffb16b792b03e32f4c337d4fe6fdc"
+      "sha256": "c5b682ef5fe06a787871d23c336ade28dc4cf9051a37a3034f6a214d57e9d40c"
     },
     {
       "path": "irodori-api/tests/test_irodori_cpu_backend.py",
@@ -562,7 +566,7 @@
     },
     {
       "path": "native-host/irodori_native_host.py",
-      "sha256": "629b53cb34ae7a1ac1c2c69ff50d0b1b580c05dd73c74357ed1fd6ec7c01019d"
+      "sha256": "3df03b6ee67d99a28db581c110d80b755f6fe28b3059b3e385e717f0d7215896"
     },
     {
       "path": "provenance.json",
@@ -766,7 +770,7 @@
     },
     {
       "path": "tests/test_native_host_safety.py",
-      "sha256": "c3ba099f3ae7902e0eec5ad09d98cf042b90fb6b851051bc019bc3a32781085f"
+      "sha256": "32a6a23028569d7bc3cb5971d2d85870c94d32bad055d31d9f9a71d671bfba8a"
     },
     {
       "path": "tests/test_setup_rework.py",
@@ -775,6 +779,10 @@
     {
       "path": "tests/test_speaker_delimiters.js",
       "sha256": "a0ff2f29f8e8d6cb8176126dce6efbc03c3043399aac0e5b8926aada2b3cee74"
+    },
+    {
+      "path": "tests/test_speech_gpu_selection.py",
+      "sha256": "a18baa7862eaab8dc05abde2901cad4ddd89161c3fbe0b3353fce4bac9528e51"
     },
     {
       "path": "tests/test_stable_addon.py",

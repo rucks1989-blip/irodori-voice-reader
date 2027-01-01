@@ -136,8 +136,11 @@ if (-not (Test-Path -LiteralPath $config -PathType Leaf)) {
 $process = $null
 if (-not $waitingForOther) {
     $oldPath = $env:PATH
+    $hadPowerSaveShim = (Test-Path Env:SHIM_MCCOMPAT) -and ($env:SHIM_MCCOMPAT -ieq '0x800000000')
+    $prevShim = if ($hadPowerSaveShim) { $env:SHIM_MCCOMPAT } else { $null }
     if (Test-Path -LiteralPath $cudaBin) { $env:PATH = "$cudaBin;$oldPath" }
     try {
+        if ($hadPowerSaveShim) { Remove-Item Env:SHIM_MCCOMPAT -ErrorAction SilentlyContinue }
         $process = Start-Process `
             -FilePath $exe `
             -ArgumentList @("--config", ('"' + $config + '"'), "--log", "--log-file", ('"' + (Join-Path $runtimeDir "trace.log") + '"')) `
@@ -153,6 +156,7 @@ if (-not $waitingForOther) {
         [IO.File]::WriteAllText((Join-Path $runtimeDir 'server.owner.json'),($record | ConvertTo-Json),(New-Object Text.UTF8Encoding($false)))
     } finally {
         $env:PATH = $oldPath
+        if ($hadPowerSaveShim) { $env:SHIM_MCCOMPAT = $prevShim }
     }
 }
 

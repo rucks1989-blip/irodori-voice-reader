@@ -149,6 +149,19 @@ class NativeHostSafetyTests(unittest.TestCase):
             {"status": "stopped", "applied": False},
         )
 
+    def test_script_environment_strips_shim_mccompat(self):
+        with patch.dict(
+            native_host.os.environ,
+            {"SHIM_MCCOMPAT": "0x800000000", "PSModulePath": r"C:\Modules", "KEEP_VAR": "1"},
+            clear=True,
+        ):
+            env = native_host._script_environment({"root": ROOT}, "v5_pdd4_gpu")
+        self.assertNotIn("SHIM_MCCOMPAT", env)
+        self.assertNotIn("PSModulePath", env)
+        self.assertNotIn("PSMODULEPATH", {k.upper() for k in env})
+        self.assertEqual(env.get("KEEP_VAR"), "1")
+        self.assertEqual(env.get("IRODORI_BACKEND"), "v5_pdd4_gpu")
+
 
 if __name__ == "__main__":
     unittest.main()
