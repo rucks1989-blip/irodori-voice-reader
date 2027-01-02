@@ -194,7 +194,7 @@
     },
     {
       "path": "distribution.json",
-      "sha256": "adc0d9568cb3db7425a3340a4095b82c70ffb066ec7ea764b54bbd0aad2ef808"
+      "sha256": "ba73e0d566dd70f93bd1d18492f5becb7fc6adf2a6e322c2127fa3ca41649b0b"
     },
     {
       "path": "docs/browser-install.md",
@@ -578,7 +578,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "c632d1d1dcd3bea9b48b00a290c6439db342bb854053466d5fc7339aa9c77fe7"
+      "sha256": "c571dcde9ec3acbde49d4777bd25afb7d3ae76ae2000593e3c7731d13265b60d"
     },
     {
       "path": "RELEASE_NOTES.md",
@@ -610,7 +610,7 @@
     },
     {
       "path": "scripts/download-catalog.json",
-      "sha256": "e3c95928b36da4d61744e5923990c4687d207c63737fe3f94f0957a4e18d7f05"
+      "sha256": "d80d11fda7546affba6ecd2cd1bf232d9ab92d96333b58104c84d2ca2f23e29e"
     },
     {
       "path": "scripts/download-file.py",
@@ -666,7 +666,7 @@
     },
     {
       "path": "scripts/setup.ps1",
-      "sha256": "400c27eeba8cbc1211bcb22b588a87b3e4a1b48c709d5cafe5b71952f3f5eb6e"
+      "sha256": "1359b769aba66170a8132660fcd22dee92a6995c8031fbf2d92ef64fc4d129c3"
     },
     {
       "path": "scripts/stable-addon.ps1",
@@ -822,7 +822,7 @@
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
-      "sha256": "6e0241e308c1d2c7e9fd94e92b8e09ba7915686bda06734dc7abd703604d9875"
+      "sha256": "0c6b8f58542e971480db24e3ed0a8816532988813bee4da160aa8a688b53d64b"
     },
     {
       "path": "\u58f0\u8cea\u5b89\u5b9a\u7248\u8ffd\u52a0\u3059\u308b.bat",

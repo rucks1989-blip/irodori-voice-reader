@@ -240,20 +240,20 @@
     },
     {
       "name": "speech-0.15.1-sref-windows-x64-vulkan.zip",
-      "title": "speech.cpp sref ブランチ（0.15.1系）Windows x64 Vulkan/CPU 無改変ビルド完成品",
-      "version": "0.15.1-sref (p1atdev/speech.cpp@f14fa6e7) / Windows x64 Vulkan+CPU",
-      "purpose": "Irodori v5-sref（sref シード・ブレンド・ガチャ対応）用の音声生成エンジン（Vulkan GPUおよびCPU対応）",
+      "title": "speech.cpp sref ブランチ（0.15.1系・voice_stable対応）Windows x64 Vulkan/CPU パッチ適用ビルド完成品",
+      "version": "0.15.1-sref+voice-stable (p1atdev/speech.cpp@f14fa6e7 + patches/speech-cpp-voice-stable.patch) / Windows x64 Vulkan+CPU",
+      "purpose": "Irodori v5-sref（通常 / 声質安定オン・オフ両対応、sref シード・ブレンド・ガチャ対応）用の音声生成エンジン（Vulkan GPUおよびCPU対応）",
       "artifactType": "完成済み実行ファイルZIP（speech.exe + speech.dll 一式）",
       "kind": "backend",
       "role": "sref",
       "backend": "vulkan",
       "arch": "*",
-      "url": "https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v5-sref-runtime-0.15.1/speech-0.15.1-sref-windows-x64-vulkan.zip",
-      "pageUrl": "https://github.com/rucks1989-blip/irodori-voice-reader/releases/tag/v5-sref-runtime-0.15.1",
-      "sha256": "fd6f8ba4ad09cdbe401f0d3bb739d252eba1a9cdd63e8ffd86cf62d49f19790d",
-      "bytes": 30112670,
-      "searchWords": "irodori-voice-reader v5-sref-runtime-0.15.1 speech-0.15.1-sref-windows-x64-vulkan.zip",
-      "instructions": "このリポジトリの Release v5-sref-runtime-0.15.1（p1atdev/speech.cpp sref ブランチ固定コミット f14fa6e7 の GitHub Actions 無改変ビルド）から speech-0.15.1-sref-windows-x64-vulkan.zip（約30MB）を取得し、展開せず参照から指定してください。"
+      "url": "https://github.com/rucks1989-blip/irodori-voice-reader/releases/download/v5-sref-runtime-0.15.1-voice-stable/speech-0.15.1-sref-windows-x64-vulkan.zip",
+      "pageUrl": "https://github.com/rucks1989-blip/irodori-voice-reader/releases/tag/v5-sref-runtime-0.15.1-voice-stable",
+      "sha256": "0cf5db0a0f2900f7f69a6f0ce108db04b6edcfe1387079d354d12f05f8471002",
+      "bytes": 30120349,
+      "searchWords": "irodori-voice-reader v5-sref-runtime-0.15.1-voice-stable speech-0.15.1-sref-windows-x64-vulkan.zip",
+      "instructions": "このリポジトリの Release v5-sref-runtime-0.15.1-voice-stable（p1atdev/speech.cpp sref ブランチ固定コミット f14fa6e7 に patches/speech-cpp-voice-stable.patch を適用した GitHub Actions ビルド）から speech-0.15.1-sref-windows-x64-vulkan.zip（約30MB）を取得し、展開せず参照から指定してください。"
     }
   ],
   "pddModels": {

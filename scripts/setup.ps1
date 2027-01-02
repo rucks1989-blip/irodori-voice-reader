@@ -330,7 +330,7 @@ function Install-SrefRuntime {
     if($chosen -eq 'prompt'){
         if($Unattended){$chosen='skip'}
         else{
-            $promptMsg="sref シード・ブレンド対応モデル（Irodori v5-sref）も追加導入しますか？`r`n`r`n・speech.cpp sref ブランチ（0.15.1系・無改変ビルド）: 約 20 MB 前後`r`n・モデル: 約 1.69 GB`r`n`r`n「いいえ」でも v3 / v5-pdd のみでそのまま利用できます。"
+            $promptMsg="sref シード・ブレンド対応モデル（Irodori v5-sref）も追加導入しますか？`r`n`r`n・speech.cpp sref ブランチ（0.15.1系・voice_stable対応ビルド）: 約 30 MB 前後`r`n・モデル: 約 1.69 GB`r`n`r`n「いいえ」でも v3 / v5-pdd のみでそのまま利用できます。"
             $chosen=if(Confirm-Install $promptMsg){'install'}else{'skip'}
         }
     }

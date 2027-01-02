@@ -23,7 +23,7 @@
 4. GPU 判定（NVIDIA GPU / AMD・Intel 等の Vulkan 対応 GPU / CPU のみ）の後、画面の **YES / NO 案内** に従って必要な音声エンジン・モデルを自動導入します：
    - **`Irodori v3`（標準）**：公式 `audio.cpp v0.9.3` と v3 モデル（約 1.09 GB）を自動導入します。
    - **`Irodori v5-pdd4` / `v5-pdd2`（任意・YES/NO 選択）**：公式 `speech.cpp v0.19.0`（約 21 MB）と高速蒸留 GGUF モデル（1 本あたり約 1.76 GB／2 本で約 3.54 GB）を追加できます。不要な場合は「いいえ」で `v3` のみでも利用できます。
-   - **`Irodori v5-sref`（任意・YES/NO 選択）**：`sref:` シード・ブレンド・ガチャ対応モデル（`Irodori-TTS-1.3B-sref-v5-Q8_0.gguf` 約 1.69 GB）を追加できます。公式に Windows 用バイナリが未配布のため、`p1atdev/speech.cpp`（`sref` ブランチ固定コミット `f14fa6e7f158ff09aaf6048ab2c73fe0c2221e82`、MIT License）のソースコードをこのリポジトリの GitHub Actions 上で無改変ビルドした Windows x64（Vulkan＋CPU）用バイナリを GitHub Release から配布し、SHA-256 検証のうえ導入します。不要な場合は「いいえ」でスキップできます。
+   - **`Irodori v5-sref`（任意・YES/NO 選択）**：`sref:` シード・ブレンド・ガチャ対応モデル（`Irodori-TTS-1.3B-sref-v5-Q8_0.gguf` 約 1.69 GB）を追加できます。公式に Windows 用バイナリが未配布のため、`p1atdev/speech.cpp`（`sref` ブランチ固定コミット `f14fa6e7f158ff09aaf6048ab2c73fe0c2221e82`、MIT License）に `patches/speech-cpp-voice-stable.patch`（`voice_stable` 声質安定オン・オフ両対応）を適用してこのリポジトリの GitHub Actions 上でビルドした Windows x64（Vulkan＋CPU）用バイナリを GitHub Release（`v5-sref-runtime-0.15.1-voice-stable`）から配布し、SHA-256 検証のうえ導入します。不要な場合は「いいえ」でスキップできます。
    - ※ 独自ビルドが必要な「声質安定版」は通常セットアップの対象外です。
 
 ### Step 4：ブラウザーに拡張機能を追加（完了ガイド HTML に沿って実施）
