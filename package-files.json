@@ -10,7 +10,7 @@
     },
     {
       "path": ".github/workflows/build-v5-sref-runtime.yml",
-      "sha256": "65b57fe8d36bc4776b991330d256e226225a9b2bf48749b880799c1f4f24860a"
+      "sha256": "b88aba55bc3006f2e47f5633536242cd0159dc544979ed773584e819115a13f3"
     },
     {
       "path": ".github/workflows/check.yml",
@@ -567,6 +567,10 @@
     {
       "path": "native-host/irodori_native_host.py",
       "sha256": "3df03b6ee67d99a28db581c110d80b755f6fe28b3059b3e385e717f0d7215896"
+    },
+    {
+      "path": "patches/speech-cpp-voice-stable.patch",
+      "sha256": "093bf3c7689215ef616dc4d4902d4ceeb2f6ba43bfeacee9a8cf5932b768b390"
     },
     {
       "path": "provenance.json",
